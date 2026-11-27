@@ -1,0 +1,170 @@
+"""Strict Phase 3 validators: number safety, Indian format, hooks, compliance, Telugu rules."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from src.script.schema import Storyboard
+
+BANNED_PHRASES = (
+    "grow while you sleep",
+    "multiply",
+    "doubles",
+    "costing you lakhs",
+    "secret",
+    "best",
+    "beats",
+    "guaranteed",
+)
+
+BANNED_CTA_PATTERNS = (
+    r"\bstart a sip today\b",
+    r"\binvest in [a-z0-9 ]+ today\b",
+)
+
+NUVVU_REGISTER_PATTERNS = (
+    r"(?<!\S)నువ్వు(?!\S)",
+    r"(?<!\S)నీకు(?!\S)",
+    r"(?<!\S)నిన్ను(?!\S)",
+    r"(?<!\S)నీ(?!\S)",
+    r"(?<!\S)నీది(?!\S)",
+    r"చేసుకో(?=[\s,.!?]|$)",
+    r"తెలుసుకో(?=[\s,.!?]|$)",
+    r"పెట్టుకో(?=[\s,.!?]|$)",
+    r"ఫాలో అవు(?=[\s,.!?]|$)",
+)
+
+
+def validate_indian_number_format(text: str) -> None:
+    """Reject Western 3-digit comma grouping like 180,000 or 1,000,000."""
+    western = re.findall(r"\b\d{1,3},\d{3}(?:,\d{3})*\b", text)
+    for num_str in western:
+        groups = num_str.split(",")
+        # Indian grouping has 3 digits ONLY in the last group, and 2 digits in middle groups (except leading 1-2 digits)
+        if len(groups) == 2 and len(groups[0]) == 3:
+            raise ValueError(f"Western number format '{num_str}' found; use Indian grouping (e.g. 1,80,000).")
+        if len(groups) >= 3 and any(len(g) != 2 for g in groups[1:-1]):
+            raise ValueError(f"Non-Indian comma grouping '{num_str}' found.")
+
+
+def _collect_allowed_numbers_from_calcs(calculations: list[Any]) -> set[float]:
+    """Build the set of all numbers authorized by finance.py inputs and results."""
+    allowed: set[float] = {
+        # Small structural/conversational integers (e.g., 3-6 months, 45 seconds, 100 rupees, step counts)
+        0, 1, 2, 3, 4, 5, 6, 7, 10, 12, 15, 20, 30, 45, 50, 100,
+    }
+
+    def _add_val(v: Any) -> None:
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            allowed.add(float(v))
+            allowed.add(float(round(v)))
+            if v >= 1000:
+                allowed.add(round(v / 100_000, 1))
+                allowed.add(round(v / 100_000, 2))
+                allowed.add(float(round(v / 100_000)))
+                allowed.add(float(round(v / 1_000) * 1_000))
+                allowed.add(round(v / 1000, 1))
+
+    for calc in calculations:
+        for v in calc.inputs.values():
+            _add_val(v)
+        for v in calc.result.values():
+            _add_val(v)
+
+    return allowed
+
+
+def _collect_allowed_numbers(storyboard: Storyboard) -> set[float]:
+    return _collect_allowed_numbers_from_calcs(storyboard.calculations)
+
+
+def _extract_numeric_tokens(text: str) -> list[float]:
+    """Extract numeric literals (handling commas) from text."""
+    # Match numbers like 11,61,695 or 8.4 or 5,000 or 200
+    raw = re.findall(r"\d+(?:,\d+)*(?:\.\d+)?", text)
+    values: list[float] = []
+    for item in raw:
+        cleaned = item.replace(",", "")
+        try:
+            values.append(float(cleaned))
+        except ValueError:
+            continue
+    return values
+
+
+def validate_numbers_in_script(storyboard: Storyboard) -> None:
+    """Ensure every computed/large number in English & Telugu text comes from finance.py."""
+    if not storyboard.calculations:
+        raise ValueError("Storyboard must include at least one calculation from finance.py.")
+
+    allowed = _collect_allowed_numbers(storyboard)
+    for scene in storyboard.scenes:
+        for field_name, content in (("english_text", scene.english_text), ("telugu_text", scene.telugu_text)):
+            validate_indian_number_format(content)
+            for num in _extract_numeric_tokens(content):
+                # Allow exact match or within +/- 1 for rounded display
+                if any(abs(num - a) <= 1.01 for a in allowed):
+                    continue
+                raise ValueError(
+                    f"Unauthorized number '{num:g}' in scene '{scene.id}' ({field_name}). "
+                    "All numbers must come from finance.py."
+                )
+
+
+def validate_hook_and_compliance(storyboard: Storyboard) -> None:
+    """Enforce hook <= 12 words with number/question, ban list, and educational compliance."""
+    hook_scene = next((s for s in storyboard.scenes if s.beat == "hook"), None)
+    if hook_scene is None:
+        raise ValueError("Missing 'hook' scene.")
+
+    first_sentence = re.split(r"[.!?]+", hook_scene.english_text.strip())[0].strip()
+    words = [w for w in re.split(r"\s+", first_sentence) if w]
+    if len(words) > 12:
+        raise ValueError(f"Hook first sentence too long ({len(words)} words > 12): '{first_sentence}'")
+
+    has_number = bool(re.search(r"\d", hook_scene.english_text))
+    has_question = "?" in hook_scene.english_text
+    if not (has_number or has_question):
+        raise ValueError("Hook must contain a concrete number or a specific question.")
+
+    all_english = " ".join([storyboard.title, storyboard.metadata.title] + [s.english_text for s in storyboard.scenes]).lower()
+    for banned in BANNED_PHRASES:
+        if re.search(rf"\b{re.escape(banned)}\b", all_english):
+            raise ValueError(f"Banned phrase '{banned}' found in script/title.")
+
+    for pat in BANNED_CTA_PATTERNS:
+        if re.search(pat, all_english):
+            raise ValueError(f"Compliance violation: advice-like CTA matching '{pat}'. Use 'learn' or 'compare'.")
+
+
+def validate_telugu_text(text: str, field_name: str = "telugu_text") -> None:
+    """Allow only Telugu, ASCII, digits, ₹, and punctuation; reject nuvvu register."""
+    # Allowed: Telugu (\u0C00-\u0C7F), ASCII printable (\u0020-\u007E), ₹ (\u20B9), zero-width joiners (\u200C-\u200D), smart quotes/dashes
+    bad_chars = re.findall(r"[^\u0C00-\u0C7F\u0020-\u007E\u20B9\u200C\u200D\u2013\u2014\u2018\u2019\u201C\u201D\n]", text)
+    if bad_chars:
+        unique = "".join(sorted(set(bad_chars)))
+        raise ValueError(f"Invalid/stray non-Telugu characters in {field_name}: '{unique}'")
+
+    for pat in NUVVU_REGISTER_PATTERNS:
+        m = re.search(pat, text)
+        if m:
+            raise ValueError(f"Informal 'nuvvu' register '{m.group(0)}' found in {field_name}; use 'meeru' register.")
+
+
+def validate_voice_text(voice_text: str) -> None:
+    """voice_text should use Telugu script (no Latin acronyms or digits for IndicF5)."""
+    validate_telugu_text(voice_text, field_name="voice_text")
+    if re.search(r"[A-Za-z]{2,}", voice_text):
+        raise ValueError(f"Latin word found in voice_text (spell in Telugu script for IndicF5): '{voice_text}'")
+    if re.search(r"\d", voice_text):
+        raise ValueError(f"Digit found in voice_text (write numbers as Telugu words for IndicF5): '{voice_text}'")
+
+
+def validate_storyboard_all(storyboard: Storyboard) -> None:
+    """Run all Phase 3 validators on a Storyboard."""
+    validate_numbers_in_script(storyboard)
+    validate_hook_and_compliance(storyboard)
+    for scene in storyboard.scenes:
+        validate_telugu_text(scene.telugu_text, field_name=f"{scene.id}.telugu_text")
+        validate_voice_text(scene.voice_text)
