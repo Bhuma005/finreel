@@ -1,0 +1,27 @@
+{
+  "name": "finreel-video",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FinReel Remotion video renderer",
+  "scripts": {
+    "studio": "remotion studio",
+    "render:preview": "remotion render src/index.ts SampleReel out/preview_720p.mp4 --scale=0.66666667 --concurrency=3",
+    "render:full": "remotion render src/index.ts SampleReel out/sample_1080p.mp4 --concurrency=3",
+    "test": "node --experimental-strip-types tests/verify_components.mts"
+  },
+  "dependencies": {
+    "@fontsource/instrument-serif": "^5.2.6",
+    "@fontsource/jetbrains-mono": "^5.2.5",
+    "@fontsource/noto-sans-telugu": "^5.2.5",
+    "@fontsource/plus-jakarta-sans": "^5.2.5",
+    "@remotion/cli": "4.0.286",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.286"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "typescript": "5.8.2"
+  }
+}

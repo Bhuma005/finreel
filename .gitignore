@@ -15,6 +15,7 @@ __pycache__/
 
 # Node / Remotion
 node_modules/
-video/out/
+/video/out/
+/video/public/
 .DS_Store
 Thumbs.db
