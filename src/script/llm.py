@@ -48,14 +48,14 @@ def _post_with_retry(
     headers: dict[str, str],
     payload: dict,
     provider: str,
-    max_retries: int = 4,
-    base_delay_s: float = 2.0,
+    max_retries: int = 2,
+    base_delay_s: float = 1.5,
 ) -> tuple[dict, float]:
-    """POST JSON with exponential backoff on 429 / 5xx responses."""
+    """POST JSON with bounded exponential backoff on 429 / 5xx responses."""
     last_error: Exception | None = None
     start = time.perf_counter()
 
-    with httpx.Client(timeout=45.0) as client:
+    with httpx.Client(timeout=25.0) as client:
         for attempt in range(max_retries + 1):
             try:
                 resp = client.post(url, headers=headers, json=payload)
@@ -65,12 +65,12 @@ def _post_with_retry(
                 if resp.status_code == 429:
                     retry_after = resp.headers.get("retry-after")
                     wait_s = float(retry_after) if retry_after else base_delay_s * (2**attempt)
-                    if attempt == max_retries or wait_s > 30.0:
+                    if attempt == max_retries or wait_s > 15.0:
                         raise RateLimitError(
                             f"{provider} free-tier rate limit hit (HTTP 429). "
                             f"Wait ~{int(wait_s)}s or switch LLM_PROVIDER. Details: {resp.text[:240]}"
                         )
-                    time.sleep(min(wait_s, 15.0))
+                    time.sleep(min(wait_s, 5.0))
                     continue
 
                 if resp.status_code >= 500:

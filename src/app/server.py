@@ -67,6 +67,8 @@ def create_app(
                     j["render_progress"] = 0
             else:
                 j["render_progress"] = 100 if j["status"] == "done" else 0
+            nf = Path(j["job_dir"]) / "stage_note.txt"
+            j["stage_note"] = nf.read_text(encoding="utf-8").strip() if nf.is_file() else ""
         return {"jobs": jobs}
 
     @app.post("/api/jobs")

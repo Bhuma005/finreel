@@ -286,6 +286,7 @@ def test_detect_prompt_mode_and_story_generation() -> None:
     from src.script.llm import LLMAdapter, LLMResponse
 
     assert detect_prompt_mode("Story Idea: A young man wins ₹10 lakh in a lottery. Moral: save first.") == "story"
+    assert detect_prompt_mode("**Story Idea: \"The Salary Trap\"** Two brothers earn ₹40,000, one has EMIs and credit card debt. Moral: freedom.") == "story"
     assert detect_prompt_mode("₹5,000/mo SIP vs Bank RD at 12% vs 6.5% for 10 years") == "math"
 
     class FakeStoryLLM(LLMAdapter):

@@ -781,6 +781,7 @@ function renderQueue() {
         </div>
         <div style="font-size:12px;line-height:1.35;">${escapeHtml(j.idea).slice(0, 140)}${j.idea.length > 140 ? '…' : ''}</div>
         <div class="stages">${renderStages(j)}</div>
+        ${isAct && j.stage_note ? `<div class="muted" style="color:var(--warn);font-size:11px;">⏳ ${escapeHtml(j.stage_note)}</div>` : ''}
         ${j.error ? `<div class="muted" style="color:var(--bad);">${escapeHtml(j.error)}</div>` : ''}
         <div class="job-actions">
           <button type="button" class="btn-good" onclick="inspectJob('${j.id}', ${j.status === 'done'})">${j.status === 'done' ? 'Inspect & Play' : (j.status === 'planned' ? 'Review Plan' : 'Inspect')}</button>

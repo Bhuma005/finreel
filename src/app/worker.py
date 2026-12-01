@@ -335,12 +335,15 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             adapter = GroqAdapter()
         else:
             raise ValueError("Neither GEMINI_API_KEY nor GROQ_API_KEY is set in environment.")
+        note_file = job_dir / "stage_note.txt"
+        note_file.write_text("Writing English & Telugu script...", encoding="utf-8")
         sb, _ = generate_reel_storyboard(
             job["idea"],
             adapter=adapter,
             mode=job.get("mode", "auto"),
             seed=abs(hash(job["id"])) % 6 + 1,
         )
+        note_file.unlink(missing_ok=True)
         (job_dir / "script.json").write_text(sb.model_dump_json(indent=2), encoding="utf-8")
         return None
 
@@ -405,8 +408,8 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             beat_grid=beat_grid,
             single_photo_hook_only=True,
         )
-        if sync_res.total_seconds > 50.0:
-            boost = round(min(1.28, (specs[0].speed if specs else 1.0) * (sync_res.total_seconds / 48.0)), 2)
+        if sync_res.total_seconds > 60.0:
+            boost = round(min(1.25, (specs[0].speed if specs else 1.0) * (sync_res.total_seconds / 58.0)), 2)
             for sp in specs:
                 sp.speed = boost
             sync_res = synthesize_synced_reel(
@@ -644,6 +647,7 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             "showCornerAvatar": av_pos != "none",
             "cornerAvatarPosition": "top-right" if av_pos == "top-right" else "top-left",
             "channelName": settings.get("channel_name") or "@FinReelTelugu",
+            "disclaimerText": settings.get("disclaimer_text") or "Educational purposes only • Not investment advice",
             "cutoutFaceBox": cut_meta["face_box"],
             "beats": sync_data["beats"],
         }

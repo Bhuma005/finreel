@@ -271,8 +271,10 @@ Return ONLY a valid JSON object matching this exact structure:
 }
 Rules:
 - Exactly 5 scenes with beats: ["hook", "problem", "concept", "example", "cta"].
-- Total English words across all 5 scenes: 75-115 words (fits <= 50 seconds).
-- Include at least 1 BarChart or LineChart (or MythFact) matched to the story's core financial lesson!
+- Write a UNIQUE, curiosity-driven hook in scene 1 (<= 12 words, with a specific number or intriguing question) and 3 distinct hook_options.
+- Total English words across all 5 scenes: 115-155 words (fits ~50-60 seconds / 1-minute reel).
+- Keep ALL key plot events, characters, numbers, and the exact moral from the user's story. Do NOT invent unrelated ₹200 examples.
+- Include at least 2 motion-graph / diagram / formula components (BarChart, LineChart, Comparison, Timeline, or MythFact) matched to the story's numbers, contrast, and core financial formula/lesson!
 - Use concrete component_data:
   - FullScreenCard: {"text": "1-sentence story point"}
   - Timeline: {"steps": [{"marker": "Day 1", "text": "..."}, {"marker": "Year 1", "text": "..."}]}
@@ -320,7 +322,11 @@ def _sanitize_storyboard(sb: Storyboard) -> None:
 
 def detect_prompt_mode(idea: str) -> str:
     """Analyze a user prompt and return 'story' for narrative/story ideas or 'math' for calculation reels."""
+    import re
+
     low = idea.lower()
+    if "story idea" in low or "moral:" in low or "**story" in low:
+        return "story"
     story_cues = (
         "story",
         "moral",
@@ -331,21 +337,22 @@ def detect_prompt_mode(idea: str) -> str:
         "rich man",
         "millionaire",
         "lesson",
-        "[0–5",
-        "[0-5",
-        "hook]",
-        "powerful ending",
-        "tea seller",
+        "brothers",
+        "brother",
         "father",
         "son",
         "friend",
+        "replies",
+        "tea seller",
     )
-    math_cues = ("sip", "fd", "rd", "emi", "cagr", "inflation", "p.a.", "interest rate", "%", "vs", "calculate")
+    math_word_cues = ("sip", "fd", "rd", "emi", "cagr", "calculate", "vs")
+    math_phrase_cues = ("interest rate", "p.a.", "%")
     story_hits = sum(1 for c in story_cues if c in low)
-    math_hits = sum(1 for c in math_cues if c in low)
+    math_hits = sum(1 for c in math_word_cues if re.search(rf"\b{re.escape(c)}\b", low))
+    math_hits += sum(1 for c in math_phrase_cues if c in low)
     if story_hits > 0 and math_hits == 0:
         return "story"
-    if story_hits >= 2 and story_hits > math_hits:
+    if story_hits >= 2 and story_hits >= math_hits:
         return "story"
     if len(idea) > 200 and math_hits == 0:
         return "story"
@@ -407,7 +414,7 @@ def generate_story_storyboard(
     idea: str,
     adapter: LLMAdapter,
     seed: int = 1,
-    max_attempts: int = 5,
+    max_attempts: int = 2,
 ) -> tuple[Storyboard, GenerationStats]:
     """Generate a story-driven Storyboard preserving the user's narrative (no forced math)."""
     style = pick_variety_style(seed)
@@ -436,8 +443,8 @@ def generate_story_storyboard(
                 s["english_caption"] = _normalize_unicode_punctuation(s.get("english_caption", ""))
             english_full = " ".join(s["english_text"] for s in raw_plan.get("scenes", []))
             word_cnt = count_words(english_full)
-            if not (55 <= word_cnt <= 135):
-                raise ValueError(f"Story English word count {word_cnt} outside 55-135 words.")
+            if not (55 <= word_cnt <= 175):
+                raise ValueError(f"Story English word count {word_cnt} outside 55-175 words.")
             if len(raw_plan.get("scenes", [])) != 5:
                 raise ValueError("Story mode requires exactly 5 scenes.")
             break
@@ -494,7 +501,7 @@ def generate_reel_storyboard(
     adapter: LLMAdapter,
     mode: str = "auto",
     seed: int = 1,
-    max_attempts: int = 5,
+    max_attempts: int = 2,
     avoid_examples: set[tuple] | None = None,
 ) -> tuple[Storyboard, GenerationStats]:
     """Route to Story Mode or Finance Math Mode (auto-analyzing prompt when mode='auto')."""
@@ -508,7 +515,7 @@ def generate_storyboard(
     idea: str,
     adapter: LLMAdapter,
     seed: int = 1,
-    max_attempts: int = 5,
+    max_attempts: int = 2,
     avoid_examples: set[tuple] | None = None,
 ) -> tuple[Storyboard, GenerationStats]:
     """Generate and validate a complete Storyboard in two steps (English -> Telugu + voice_text)."""
@@ -587,7 +594,7 @@ def generate_storyboard(
             validate_hook_and_compliance(candidate)
             validate_numbers_in_script(candidate)
 
-            ok_budget, word_count, reason = check_word_budget(candidate, min_words=88, max_words=112)
+            ok_budget, word_count, reason = check_word_budget(candidate, min_words=70, max_words=125)
             if not ok_budget:
                 if attempt == max_attempts and 65 <= word_count <= 125:
                     break

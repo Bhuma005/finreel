@@ -96,6 +96,7 @@ export type SyncedReelProps = {
   cornerAvatarPosition?: "top-left" | "top-right";
   showSafeAreaGuide?: boolean;
   channelName?: string;
+  disclaimerText?: string;
   transitionPair?: [TransitionType, TransitionType];
   loopFriendlyEnding?: boolean;
   cutoutFaceBox?: CutoutFaceBox;
@@ -947,6 +948,7 @@ export const SyncedReel: React.FC<SyncedReelProps> = ({
   cornerAvatarPosition = "top-left",
   showSafeAreaGuide = false,
   channelName = "@FinReelTelugu",
+  disclaimerText = "Educational purposes only • Not investment advice",
   loopFriendlyEnding = false,
   cutoutFaceBox = { centerYFrac: 0.471, centerXFrac: 0.554 },
 }) => {
@@ -1111,6 +1113,27 @@ export const SyncedReel: React.FC<SyncedReelProps> = ({
           captionStyle={captionStyle}
         />
       ) : null}
+
+      <div
+        style={{
+          position: "absolute",
+          top: 96,
+          right: 46,
+          padding: "5px 14px",
+          borderRadius: 999,
+          backgroundColor: "rgba(15, 17, 23, 0.56)",
+          border: "1px solid rgba(255, 255, 255, 0.16)",
+          color: "rgba(255, 255, 255, 0.86)",
+          fontFamily: FONTS.mono,
+          fontSize: 19,
+          fontWeight: 700,
+          letterSpacing: "0.02em",
+          pointerEvents: "none",
+          zIndex: 45,
+        }}
+      >
+        {disclaimerText}
+      </div>
 
       <SafeAreaGuide visible={showSafeAreaGuide} />
     </AbsoluteFill>
