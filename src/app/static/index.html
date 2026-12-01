@@ -488,6 +488,8 @@
       <input type="text" id="channelName" placeholder="@FinReelTelugu" />
       <label for="disclaimerText" style="margin-top:12px;">End Disclaimer Text</label>
       <input type="text" id="disclaimerText" placeholder="Educational only, not investment advice" />
+      <label for="geminiKey" style="margin-top:12px;">Gemini API Key (saved to local .env)</label>
+      <input type="password" id="geminiKey" placeholder="Leave blank to keep current key" style="width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:9px 11px;font:inherit;font-size:13px;" />
       <label for="voiceDir" style="margin-top:12px;">Reference Voice Folder</label>
       <input type="text" id="voiceDir" />
       <label for="musicDir" style="margin-top:12px;">Music Folder</label>
@@ -741,10 +743,14 @@ function renderStages(job) {
     if (job.status === 'done' || idx <= doneIdx) cls += ' done';
     else if (job.status === st) {
       cls += ' active';
-      const k = `${job.id}:${st}`;
-      if (!stageStartTimes[k]) stageStartTimes[k] = Date.now();
-      const sec = Math.floor((Date.now() - stageStartTimes[k]) / 1000);
-      extra = ` ${sec}s`;
+      if (st === 'render' && job.render_progress > 0) {
+        extra = ` ${job.render_progress}%`;
+      } else {
+        const k = `${job.id}:${st}`;
+        if (!stageStartTimes[k]) stageStartTimes[k] = Date.now();
+        const sec = Math.floor((Date.now() - stageStartTimes[k]) / 1000);
+        extra = ` ${sec}s`;
+      }
     }
     return `<div class="${cls}">${st}${extra}</div>`;
   }).join('');
@@ -799,6 +805,11 @@ async function inspectJob(id, autoPlay = false) {
   const p = document.getElementById('player');
   const empty = document.getElementById('phoneEmpty');
   const audioEl = document.getElementById('audioPlayer');
+  const screenEl = document.querySelector('.phone-screen');
+  if (screenEl && job) {
+    const ar = job.aspect_ratio || '9:16';
+    screenEl.style.aspectRatio = ar === '16:9' ? '16 / 9' : (ar === '1:1' ? '1 / 1' : '9 / 16');
+  }
 
   if (job && job.status === 'done') {
     actionsEl.innerHTML = `
@@ -1173,9 +1184,11 @@ async function saveSettings() {
       voice_ref_dir: document.getElementById('voiceDir').value,
       music_dir: document.getElementById('musicDir').value,
       channel_name: document.getElementById('channelName').value,
-      disclaimer_text: document.getElementById('disclaimerText').value
+      disclaimer_text: document.getElementById('disclaimerText').value,
+      gemini_api_key: document.getElementById('geminiKey').value
     })
   });
+  document.getElementById('geminiKey').value = '';
   closeSettings();
   toast('Settings saved.');
 }

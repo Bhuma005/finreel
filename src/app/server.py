@@ -24,6 +24,7 @@ class SettingsUpdate(BaseModel):
     music_dir: str
     channel_name: str = "@FinReelTelugu"
     disclaimer_text: str = "Educational only, not investment advice"
+    gemini_api_key: str = ""
 
 
 def create_app(
@@ -56,7 +57,17 @@ def create_app(
 
     @app.get("/api/jobs")
     def list_jobs() -> dict[str, Any]:
-        return {"jobs": db.list_jobs()}
+        jobs = db.list_jobs()
+        for j in jobs:
+            pf = Path(j["job_dir"]) / "render_progress.txt"
+            if pf.is_file():
+                try:
+                    j["render_progress"] = int(pf.read_text(encoding="utf-8").strip() or "0")
+                except Exception:
+                    j["render_progress"] = 0
+            else:
+                j["render_progress"] = 100 if j["status"] == "done" else 0
+        return {"jobs": jobs}
 
     @app.post("/api/jobs")
     async def create_job(
@@ -535,6 +546,14 @@ def create_app(
 
     @app.post("/api/settings")
     def update_settings(payload: SettingsUpdate) -> dict[str, str]:
+        if payload.gemini_api_key.strip():
+            key_val = payload.gemini_api_key.strip()
+            os.environ["GEMINI_API_KEY"] = key_val
+            env_p = Path(".env")
+            lines = env_p.read_text(encoding="utf-8").splitlines() if env_p.is_file() else []
+            updated_lines = [ln for ln in lines if not ln.strip().startswith("GEMINI_API_KEY=")]
+            updated_lines.append(f"GEMINI_API_KEY={key_val}")
+            env_p.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
         return db.update_settings(
             {
                 "voice_ref_dir": payload.voice_ref_dir,

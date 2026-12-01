@@ -14,6 +14,7 @@ export interface CaptionCue {
   text: string;
   startFrame: number;
   endFrame: number;
+  wordTimings?: number[];
 }
 
 export interface CaptionsProps {
@@ -45,10 +46,12 @@ export const Captions: React.FC<CaptionsProps> = ({
   });
 
   const words = active.text.split(/\s+/).filter(Boolean);
-  const activeWordIdx = Math.min(
-    words.length - 1,
-    Math.floor((localFrame / cueDur) * words.length)
-  );
+  const frac = localFrame / cueDur;
+  let activeWordIdx = Math.min(words.length - 1, Math.floor(frac * words.length));
+  if (active.wordTimings && active.wordTimings.length === words.length) {
+    const found = active.wordTimings.findIndex((t) => frac <= t);
+    activeWordIdx = found === -1 ? words.length - 1 : found;
+  }
 
   const isLightScene = theme === "light";
   const maxWidth = CANVAS.width - SAFE_AREA.horizontal - 170;

@@ -258,7 +258,7 @@ Return ONLY a valid JSON object matching this exact structure:
       "beat": "hook",
       "english_text": "Spoken English narration for this story beat.",
       "english_caption": "2-4 word caption",
-      "component": "FullScreenCard | Timeline | Checklist | Comparison | BigNumber",
+      "component": "FullScreenCard | Timeline | Checklist | Comparison | BigNumber | BarChart | LineChart | MythFact",
       "component_data": { ... }
     }
   ],
@@ -272,13 +272,50 @@ Return ONLY a valid JSON object matching this exact structure:
 Rules:
 - Exactly 5 scenes with beats: ["hook", "problem", "concept", "example", "cta"].
 - Total English words across all 5 scenes: 75-115 words (fits <= 50 seconds).
+- Include at least 1 BarChart or LineChart (or MythFact) matched to the story's core financial lesson!
 - Use concrete component_data:
   - FullScreenCard: {"text": "1-sentence story point"}
   - Timeline: {"steps": [{"marker": "Day 1", "text": "..."}, {"marker": "Year 1", "text": "..."}]}
   - Checklist: {"items": ["...", "..."]}
   - Comparison: {"left": {"title": "...", "metric": "...", "note": "...", "winner": false}, "right": {"title": "...", "metric": "...", "note": "...", "winner": true}}
   - BigNumber: {"value": 100, "prefix": "₹", "label": "..."}
+  - BarChart: {"items": [{"label": "Yr 1", "value": 100, "displayValue": "100%"}, {"label": "Yr 5", "value": 74, "displayValue": "74%", "highlight": true}], "caption": "..."}
+  - LineChart: {"points": [{"year": "Yr 1", "value": 10, "display": "1x"}, {"year": "Yr 5", "value": 25, "display": "2.5x"}], "caption": "..."}
+  - MythFact: {"myth": "...", "fact": "..."}
 """
+
+
+_COMPLIANCE_REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    (r"\bgrow while you sleep\b", "grow steadily over time"),
+    (r"\bcosting you lakhs\b", "reducing your savings"),
+    (r"\bsecret\b", "key"),
+    (r"\bbest\b", "smart"),
+    (r"\bbeats\b", "outperforms"),
+    (r"\bdoubles\b", "grows"),
+    (r"\bmultiply\b", "compound"),
+    (r"\bguaranteed\b", "potential"),
+    (r"\bstart a sip today\b", "compare SIP options"),
+    (r"\binvest in ([a-z0-9 ]+) today\b", r"learn about \1"),
+)
+
+
+def _sanitize_compliance_text(text: str) -> str:
+    """Replace banned clickbait/advice phrases with safe educational equivalents."""
+    import re
+
+    out = text
+    for pat, repl in _COMPLIANCE_REPLACEMENTS:
+        out = re.sub(pat, repl, out, flags=re.IGNORECASE)
+    return out
+
+
+def _sanitize_storyboard(sb: Storyboard) -> None:
+    """Clean title, metadata, and scene English text so compliance checks never fail on harmless words."""
+    sb.title = _sanitize_compliance_text(sb.title)
+    sb.metadata.title = _sanitize_compliance_text(sb.metadata.title)
+    for s in sb.scenes:
+        s.english_text = _sanitize_compliance_text(s.english_text)
+        s.english_caption = _sanitize_compliance_text(s.english_caption)
 
 
 def detect_prompt_mode(idea: str) -> str:
@@ -434,6 +471,7 @@ def generate_story_storyboard(
         style=style,
         metadata=Metadata(**meta_dict),
     )
+    _sanitize_storyboard(storyboard)
     validate_variety(storyboard)
     stats = GenerationStats(
         provider=getattr(adapter, "provider_name", "unknown"),
@@ -544,6 +582,7 @@ def generate_storyboard(
                 style=style,
                 metadata=Metadata(**meta_dict),
             )
+            _sanitize_storyboard(candidate)
             validate_variety(candidate)
             validate_hook_and_compliance(candidate)
             validate_numbers_in_script(candidate)
@@ -624,6 +663,8 @@ def generate_storyboard(
         style=style,
         metadata=Metadata(**meta_dict),
     )
+    _sanitize_storyboard(storyboard)
+    _sanitize_storyboard(storyboard)
     validate_variety(storyboard)
     validate_hook_and_compliance(storyboard)
     validate_numbers_in_script(storyboard)

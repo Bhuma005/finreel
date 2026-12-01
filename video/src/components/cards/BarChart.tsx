@@ -16,6 +16,16 @@ export interface BarChartProps {
 
 const MAX_BAR_HEIGHT_PX = 280;
 
+function formatAnimatedDisplay(displayValue: string, progress: number): string {
+  const m = displayValue.match(/^([^0-9.-]*)(\d+(?:\.\d+)?)(.*)$/);
+  if (!m) return displayValue;
+  const target = parseFloat(m[2]);
+  const hasDecimal = m[2].includes(".");
+  const val = target * Math.min(1, Math.max(0, progress));
+  const numStr = hasDecimal ? val.toFixed(1) : String(Math.round(val));
+  return `${m[1]}${numStr}${m[3]}`;
+}
+
 export const BarChart: React.FC<BarChartProps> = ({ items, caption }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -72,7 +82,7 @@ export const BarChart: React.FC<BarChartProps> = ({ items, caption }) => {
                     color: item.highlight ? PALETTE.coral : PALETTE.nearBlack,
                   }}
                 >
-                  {item.displayValue}
+                  {formatAnimatedDisplay(item.displayValue, growth)}
                 </span>
                 <div
                   style={{

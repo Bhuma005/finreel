@@ -72,6 +72,7 @@ export type VisualBeatProps = {
   transitionIn?: TransitionType;
   sticker?: "money" | "alert" | "trophy" | "rocket" | "sparkle" | "";
   sfx?: string;
+  wordTimings?: number[];
 };
 
 export type CutoutFaceBox = {
@@ -272,7 +273,9 @@ const VisualScene: React.FC<{
   cardScale = 1.0,
 }) => {
   const frame = useCurrentFrame();
-  const { fps, durationInFrames } = useVideoConfig();
+  const { fps, durationInFrames, width, height } = useVideoConfig();
+  const isWide = width > height;
+  const isSquare = width === height;
 
   // One consistent background per visual run (no mid-topic flips)
   const isCreamBg = runIndex % 2 === 0;
@@ -310,10 +313,10 @@ const VisualScene: React.FC<{
       style={{
         backgroundColor: bg,
         color: fg,
-        paddingTop: 270,
-        paddingBottom: SAFE_AREA.bottom + 80,
+        paddingTop: isWide ? 110 : isSquare ? 130 : 270,
+        paddingBottom: isWide ? 140 : isSquare ? 150 : SAFE_AREA.bottom + 80,
         paddingLeft: SAFE_AREA.horizontal,
-        paddingRight: RIGHT_SAFE_PADDING,
+        paddingRight: isWide || isSquare ? 72 : RIGHT_SAFE_PADDING,
         display: "flex",
         flexDirection: "column",
         justifyContent: "flex-start",
@@ -323,17 +326,20 @@ const VisualScene: React.FC<{
       <div
         style={{
           display: "flex",
-          flexDirection: "column",
+          flexDirection: isWide ? "row" : "column",
+          alignItems: isWide ? "stretch" : "stretch",
           flex: 1,
-          gap: 28,
+          gap: isWide ? 42 : 28,
           opacity: contentOpacity,
           transform: `translateY(${contentTranslateY}px)`,
         }}
       >
         <div
           style={{
-            minHeight: 160,
-            paddingLeft: hasTopLeftAvatar ? 176 : 0,
+            minHeight: isWide ? undefined : 160,
+            flex: isWide ? "0 0 38%" : undefined,
+            paddingLeft: !isWide && hasTopLeftAvatar ? 176 : 0,
+            paddingTop: isWide && hasTopLeftAvatar ? 140 : 0,
             display: "flex",
             flexDirection: "column",
             justifyContent: "center",
@@ -514,7 +520,9 @@ const PhotoScene: React.FC<{
   cutoutFaceBox,
 }) => {
   const frame = useCurrentFrame();
-  const { fps, durationInFrames } = useVideoConfig();
+  const { fps, durationInFrames, width, height } = useVideoConfig();
+  const isWide = width > height;
+  const isSquare = width === height;
   const progress = Math.min(1, Math.max(0, frame / Math.max(1, durationInFrames - 1)));
 
   const zoom = interpolate(progress, [0, 1], [1.0, 1.06]);
@@ -980,6 +988,7 @@ export const SyncedReel: React.FC<SyncedReelProps> = ({
       text: b.caption,
       startFrame: b.startFrame,
       endFrame: b.endFrame,
+      wordTimings: b.wordTimings,
     }));
 
   const photoBeats = beats.filter((b) => (b.sceneMode ?? "visual") === "photo");

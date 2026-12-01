@@ -32,12 +32,23 @@ export const LineChart: React.FC<LineChartProps> = ({ points, caption }) => {
   const pathD = coords
     .map((c, idx) => `${idx === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
     .join(" ");
+  const areaD =
+    coords.length >= 2
+      ? `${pathD} L ${coords[coords.length - 1].x.toFixed(1)} ${(h - padY).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(h - padY).toFixed(1)} Z`
+      : "";
   const totalLen = 1100;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <svg width="100%" viewBox={`0 0 ${w} ${h + 44}`} style={{ overflow: "visible" }}>
+        <defs>
+          <linearGradient id="lineAreaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={PALETTE.coral} stopOpacity="0.38" />
+            <stop offset="100%" stopColor={PALETTE.coral} stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
         <line x1={padX} y1={h - padY} x2={w - padX} y2={h - padY} stroke={PALETTE.creamMuted} strokeWidth="4" />
+        {areaD ? <path d={areaD} fill="url(#lineAreaGrad)" opacity={prog} /> : null}
         <path
           d={pathD}
           fill="none"

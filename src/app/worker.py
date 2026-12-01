@@ -168,6 +168,40 @@ def _build_story_split_variants(
     return extract_unique_story_visuals(english_text, caption, beat, used_themes=used_themes)
 
 
+_TELUGU_PHONETIC_MAP = {
+    "sip": "సిప్",
+    "rd": "ఆర్డీ",
+    "fd": "ఎఫ్‌డీ",
+    "emi": "ఈఎంఐ",
+    "roi": "ఆర్ఓఐ",
+    "upi": "యూపీఐ",
+    "atm": "ఏటీఎం",
+    "otp": "ఓటీపీ",
+    "kyc": "కేవైసీ",
+    "bank": "బ్యాంక్",
+    "loan": "లోన్",
+    "app": "యాప్",
+    "phone": "ఫోన్",
+    "suit": "సూట్",
+    "car": "కార్",
+    "officer": "ఆఫీసర్",
+    "lifestyle": "లైఫ్‌స్టైల్",
+    "follow": "ఫాలో",
+    "application": "అప్లికేషన్",
+    "keypad": "కీప్యాడ్",
+}
+
+
+def _normalize_telugu_tts_text(text: str) -> str:
+    """Transliterate common English finance/story words into Telugu phonetics so TTS reads smoothly."""
+    import re
+
+    def _repl(m: re.Match[str]) -> str:
+        return _TELUGU_PHONETIC_MAP.get(m.group(0).lower(), m.group(0))
+
+    return re.sub(r"\b[a-zA-Z]{2,15}\b", _repl, text)
+
+
 def _split_sentences(text: str) -> list[str]:
     """Split narration into clean spoken sentences at ., !, ?, । boundaries."""
     import re
@@ -322,6 +356,8 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
 
         sb = Storyboard.model_validate_json((job_dir / "script.json").read_text(encoding="utf-8"))
         specs = storyboard_to_sentence_specs(sb)
+        for sp in specs:
+            sp.voice_text = _normalize_telugu_tts_text(sp.voice_text)
         user_speed = float(job.get("voice_speed") or 1.0)
         if abs(user_speed - 1.0) > 0.01:
             for sp in specs:
@@ -431,6 +467,7 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
                     "data": b.data,
                     "photoMode": b.photo_mode,
                     "sceneMode": b.scene_mode,
+                    "wordTimings": b.word_timings,
                     "disclaimer": settings.get("disclaimer_text") or "Educational only, not investment advice",
                     "transitionIn": tr_by_to[b.sentence_id].transition_type if b.sentence_id in tr_by_to else None,
                 }
@@ -624,28 +661,48 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
         props_file.write_text(json.dumps(props, ensure_ascii=False), encoding="utf-8")
 
         vid_out = job_dir / "video.mp4"
+        prog_file = job_dir / "render_progress.txt"
+        prog_file.write_text("0", encoding="utf-8")
         npx_cmd = "npx.cmd" if os.name == "nt" else "npx"
         try:
-            proc = subprocess.run(
-                [
-                    npx_cmd,
-                    "remotion",
-                    "render",
-                    "src/index.ts",
-                    "SyncedReel",
-                    str(vid_out.resolve()),
-                    f"--props={props_file.resolve()}",
-                    "--audio-bitrate=192k",
-                    "--concurrency=3",
-                    "--overwrite",
-                ],
+            import re as _re
+
+            cmd = [
+                npx_cmd,
+                "remotion",
+                "render",
+                "src/index.ts",
+                "SyncedReel",
+                str(vid_out.resolve()),
+                f"--props={props_file.resolve()}",
+                "--audio-bitrate=192k",
+                "--concurrency=3",
+                "--overwrite",
+            ]
+            proc = subprocess.Popen(
+                cmd,
                 cwd=str(repo_root / "video"),
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
             )
-            if proc.returncode != 0:
-                tail = (proc.stderr or proc.stdout or "").strip()[-600:]
-                raise RuntimeError(f"Remotion render failed (exit {proc.returncode}): {tail}")
+            tail_lines: list[str] = []
+            if proc.stdout is not None:
+                for line in proc.stdout:
+                    tail_lines.append(line.rstrip())
+                    if len(tail_lines) > 25:
+                        tail_lines.pop(0)
+                    m = _re.search(r"Rendered\s+(\d+)/(\d+)", line)
+                    if m and int(m.group(2)) > 0:
+                        pct = min(99, int(round(int(m.group(1)) * 100 / int(m.group(2)))))
+                        prog_file.write_text(str(pct), encoding="utf-8")
+            rc = proc.wait()
+            if rc != 0:
+                tail = "\n".join(tail_lines)[-600:]
+                raise RuntimeError(f"Remotion render failed (exit {rc}): {tail}")
+            prog_file.write_text("100", encoding="utf-8")
             _master_mp4_audio(vid_out)
         finally:
             for p in (pub_dir / cutout_pub, pub_dir / audio_pub, pub_dir / bg_pub, props_file, *copied_prods):

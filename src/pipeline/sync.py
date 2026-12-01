@@ -77,6 +77,7 @@ class TimedVisualBeat:
     photo_mode: str
     gap_since_last_change: float
     scene_mode: SceneMode = "visual"  # Phase 4C
+    word_timings: list[float] | None = None
 
 
 @dataclass
@@ -309,6 +310,56 @@ def _measure_loudness(wav_path: Path) -> dict[str, Any]:
 # Main synthesis pipeline
 # ---------------------------------------------------------------------------
 
+def _trim_edge_silence(
+    audio: np.ndarray,
+    sr: int = EXPECTED_SAMPLE_RATE,
+    thresh: float = 0.008,
+    pad_s: float = 0.05,
+) -> np.ndarray:
+    """Trim excess leading/trailing silence (>180ms) while preserving 50ms breathing room."""
+    if len(audio) <= int(0.35 * sr):
+        return audio
+    idx = np.where(np.abs(audio) > thresh)[0]
+    if len(idx) == 0:
+        return audio
+    pad = int(round(pad_s * sr))
+    start = max(0, int(idx[0]) - pad)
+    end = min(len(audio), int(idx[-1]) + pad)
+    if end - start < int(0.25 * sr):
+        return audio
+    return audio[start:end]
+
+
+def _compute_word_timings(
+    audio: np.ndarray,
+    text: str,
+    start_frac: float = 0.0,
+    end_frac: float = 1.0,
+) -> list[float]:
+    """Compute cumulative speech-energy fractions (0..1) per word for accurate karaoke sync."""
+    words = [w for w in text.split() if w.strip()]
+    n = len(words)
+    if n <= 1 or len(audio) < 64:
+        return [round((i + 1) / max(1, n), 3) for i in range(n)]
+    s_i = max(0, int(round(start_frac * len(audio))))
+    e_i = min(len(audio), int(round(end_frac * len(audio))))
+    sub = audio[s_i:e_i]
+    if len(sub) < n * 8:
+        return [round((i + 1) / n, 3) for i in range(n)]
+    # Weight each word by character length + local RMS energy
+    char_weights = np.array([max(1, len(w)) for w in words], dtype=np.float64)
+    char_cum = np.cumsum(char_weights) / np.sum(char_weights)
+    bins = np.linspace(0, len(sub), n + 1, dtype=int)
+    energies = np.array(
+        [float(np.sqrt(np.mean(sub[bins[i] : bins[i + 1]] ** 2)) + 1e-4) for i in range(n)],
+        dtype=np.float64,
+    )
+    e_cum = np.cumsum(energies) / np.sum(energies)
+    blended = 0.55 * char_cum + 0.45 * e_cum
+    blended[-1] = 1.0
+    return [round(float(x), 3) for x in blended]
+
+
 def synthesize_synced_reel(
     sentences: list[SentenceSpec],
     engine: VoiceEngine,
@@ -347,6 +398,8 @@ def synthesize_synced_reel(
         seg_audio, sr = sf.read(str(seg_path), dtype="float32")
         if sr != EXPECTED_SAMPLE_RATE:
             raise ValueError(f"Expected {EXPECTED_SAMPLE_RATE} Hz, got {sr}")
+        seg_audio = _trim_edge_silence(seg_audio, sr=sr)
+        seg_dur = len(seg_audio) / float(sr)
 
         # 12 ms micro-fade on each sentence join to prevent clicks/pops
         if len(seg_audio) > fade_samples * 2:
@@ -431,6 +484,12 @@ def synthesize_synced_reel(
                         photo_mode=mode,
                         gap_since_last_change=round(p_end - p_start, 3),
                         scene_mode=sub_scene_mode,
+                        word_timings=_compute_word_timings(
+                            seg_audio,
+                            cap,
+                            start_frac=p_idx / max(1, n_parts),
+                            end_frac=(p_idx + 1) / max(1, n_parts),
+                        ),
                     )
                 )
         else:
@@ -450,6 +509,7 @@ def synthesize_synced_reel(
                     photo_mode=spec.photo_mode,
                     gap_since_last_change=round(slot_dur, 3),
                     scene_mode=spec.scene_mode,
+                    word_timings=_compute_word_timings(seg_audio, spec.caption),
                 )
             )
         cursor_s += slot_dur
