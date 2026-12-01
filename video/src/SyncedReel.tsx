@@ -335,6 +335,7 @@ const VisualScene: React.FC<{
             backgroundColor: PALETTE.white,
             color: PALETTE.nearBlack,
             borderRadius: 36,
+            overflow: "hidden",
             padding: "40px 38px",
             boxShadow: isCreamBg
               ? "0 18px 48px rgba(18, 18, 20, 0.10)"

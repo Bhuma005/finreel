@@ -37,8 +37,54 @@ def test_extract_unique_story_visuals_avoids_repeats() -> None:
     heads3 = [d.get("headline") for t, d, _ in c3 if t == "StoryVisualCard"]
     assert "Latest Smartphones & Gadgets" in heads1
     assert "Shopping & Dining Out" in heads1
-    assert "₹100/Day Compounding" in heads2
-    assert "₹100/Day Compounding" not in heads3
+    assert "Daily Compounding Growth" in heads2
+    assert "Daily Compounding Growth" not in heads3
+
+
+def test_word_boundary_prevents_tea_false_match() -> None:
+    c = extract_unique_story_visuals(
+        "Steady savings and stealing small leaks matter.",
+        "Steady growth",
+        "concept",
+        used_themes=set(),
+    )
+    themes = [d.get("theme") for t, d, _ in c if t == "StoryVisualCard"]
+    assert "tea" not in themes
+
+
+def test_online_image_query_builder_and_fetch_mock(tmp_path: Path) -> None:
+    from src.vision.online_images import build_image_query_from_sentence, fetch_online_scene_image
+
+    q = build_image_query_from_sentence("He saw old shoes and assumed he was poor.")
+    assert "old" in q and "shoes" in q
+
+    search_resp = MagicMock()
+    search_resp.status_code = 200
+    search_resp.json.return_value = {
+        "results": [
+            {
+                "title": "Old Shoes",
+                "license": "by",
+                "width": 1024,
+                "height": 768,
+                "url": "https://example.org/shoes.jpg",
+                "foreign_landing_url": "https://example.org/page",
+                "creator": "Alice",
+            }
+        ]
+    }
+    img_resp = MagicMock()
+    img_resp.status_code = 200
+    img_resp.headers = {"content-type": "image/jpeg"}
+    img_resp.content = b"\xff\xd8\xff" + b"0" * 3000
+
+    with patch("src.vision.online_images.httpx.Client") as mock_cli:
+        cli = mock_cli.return_value.__enter__.return_value
+        cli.get.side_effect = [search_resp, img_resp]
+        res = fetch_online_scene_image(q, "shoes_1", cache_dir=tmp_path)
+
+    assert res is not None
+    assert res[0].is_file() and res[1].is_file()
 
 
 def test_generate_product_image_caches_response(tmp_path: Path) -> None:

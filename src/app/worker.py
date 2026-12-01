@@ -168,9 +168,18 @@ def _build_story_split_variants(
     return extract_unique_story_visuals(english_text, caption, beat, used_themes=used_themes)
 
 
+def _split_sentences(text: str) -> list[str]:
+    """Split narration into clean spoken sentences at ., !, ?, । boundaries."""
+    import re
+
+    parts = [p.strip() for p in re.split(r"(?<=[.!?।])\s+", text.strip()) if p.strip()]
+    return parts or [text.strip()]
+
+
 def storyboard_to_sentence_specs(sb: Any) -> list[Any]:
-    """Convert a validated Storyboard into SentenceSpec items (~3s opening photo only, rich story visuals)."""
+    """Convert Storyboard into sentence-level SentenceSpecs (~3s opening photo, exact voice-to-visual sync)."""
     from src.pipeline.sync import SentenceSpec
+    from src.vision.product_images import build_motion_card_for_sentence
 
     calc_results = [
         (c.result if hasattr(c, "result") else {}) for c in getattr(sb, "calculations", [])
@@ -181,8 +190,6 @@ def storyboard_to_sentence_specs(sb: Any) -> list[Any]:
     used_themes: set[str] = set()
     specs: list[SentenceSpec] = []
     for i, s in enumerate(sb.scenes):
-        # Creator photo ONLY on opening beat (s1_a ~2.8-3.0s); rest are full visual scenes
-        is_photo = i == 0
         comp, data = _normalize_card_for_remotion(
             s.component,
             dict(s.component_data),
@@ -192,26 +199,68 @@ def storyboard_to_sentence_specs(sb: Any) -> list[Any]:
             calc_results,
         )
         variants = _build_story_split_variants(s.english_text, s.english_caption, s.beat, used_themes=used_themes)
-        split_comp, split_data, split_cap = variants[0]
-        specs.append(
-            SentenceSpec(
-                sentence_id=s.id,
-                beat=s.beat,
-                voice_text=s.voice_text,
-                caption=s.english_caption,
-                header=s.english_caption,
-                tag=s.beat.upper(),
-                component=comp,
-                data=data,
-                photo_mode="full_zoom" if i == 0 else "cutout",
-                scene_mode="photo" if is_photo else "visual",
-                speed=speed,
-                split_component=split_comp,
-                split_data=split_data,
-                split_caption=split_cap,
-                split_variants=variants,
+        te_sents = _split_sentences(s.voice_text)
+        en_sents = _split_sentences(s.english_text)
+
+        # Align spoken sentences 1-to-1 with visual cards when multiple sentences exist
+        if len(te_sents) >= 2 and len(en_sents) >= 2:
+            n_pairs = min(len(te_sents), len(en_sents))
+            # Merge any trailing sentences if counts differ
+            if len(te_sents) > n_pairs:
+                te_sents = te_sents[: n_pairs - 1] + [" ".join(te_sents[n_pairs - 1 :])]
+            if len(en_sents) > n_pairs:
+                en_sents = en_sents[: n_pairs - 1] + [" ".join(en_sents[n_pairs - 1 :])]
+            for p_idx, (te_part, en_part) in enumerate(zip(te_sents, en_sents)):
+                is_first_overall = i == 0 and p_idx == 0
+                if p_idx == 0:
+                    p_comp, p_data, p_cap = comp, data, s.english_caption
+                else:
+                    sub_vars = _build_story_split_variants(en_part, s.english_caption, s.beat, used_themes=used_themes)
+                    if sub_vars:
+                        p_comp, p_data, p_cap = sub_vars[0]
+                    else:
+                        p_comp, p_data = build_motion_card_for_sentence(en_part, s.english_caption, s.beat, variant_idx=p_idx)
+                        p_cap = s.english_caption
+                specs.append(
+                    SentenceSpec(
+                        sentence_id=f"{s.id}_{p_idx + 1}",
+                        beat=s.beat,
+                        voice_text=te_part,
+                        caption=p_cap,
+                        header=s.english_caption,
+                        tag=s.beat.upper(),
+                        component=p_comp,
+                        data=p_data,
+                        photo_mode="full_zoom" if is_first_overall else "cutout",
+                        scene_mode="photo" if is_first_overall else "visual",
+                        speed=speed,
+                        split_component=variants[0][0],
+                        split_data=variants[0][1],
+                        split_caption=variants[0][2],
+                        split_variants=variants,
+                    )
+                )
+        else:
+            split_comp, split_data, split_cap = variants[0]
+            specs.append(
+                SentenceSpec(
+                    sentence_id=s.id,
+                    beat=s.beat,
+                    voice_text=s.voice_text,
+                    caption=s.english_caption,
+                    header=s.english_caption,
+                    tag=s.beat.upper(),
+                    component=comp,
+                    data=data,
+                    photo_mode="full_zoom" if i == 0 else "cutout",
+                    scene_mode="photo" if i == 0 else "visual",
+                    speed=speed,
+                    split_component=split_comp,
+                    split_data=split_data,
+                    split_caption=split_cap,
+                    split_variants=variants,
+                )
             )
-        )
     return specs
 
 
@@ -295,11 +344,25 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             engine,
             stem_wav,
             fps=30,
-            pause_seconds=0.18,
+            pause_seconds=0.16,
             voice_polish_v2=True,
             beat_grid=beat_grid,
             single_photo_hook_only=True,
         )
+        if sync_res.total_seconds > 50.0:
+            boost = round(min(1.28, (specs[0].speed if specs else 1.0) * (sync_res.total_seconds / 48.0)), 2)
+            for sp in specs:
+                sp.speed = boost
+            sync_res = synthesize_synced_reel(
+                specs,
+                engine,
+                stem_wav,
+                fps=30,
+                pause_seconds=0.12,
+                voice_polish_v2=True,
+                beat_grid=beat_grid,
+                single_photo_hook_only=True,
+            )
         voice_qa = measure_audio_qa(stem_wav)
 
         _, motion_seed = pick_non_repeating_seed(repo_root / "caches" / "seed_history.json")
@@ -390,25 +453,45 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             meta["bg_attribution"] = f"Image by {winner.entry.photographer} on Pixabay ({winner.entry.page_url})"
         (job_dir / "cutout_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
-        # Generate/cache product & story-scene images for StoryVisualCards
+        # Fetch script-matched online images via Openverse (CC0/CC-BY/PDM) with local library fallback
         sync_path = job_dir / "sync.json"
         if sync_path.is_file():
-            from src.vision.product_images import generate_product_image
+            from src.vision.online_images import build_image_query_from_sentence, fetch_online_scene_image
+            from src.vision.product_images import find_library_photo_for_theme
 
             sync_data = json.loads(sync_path.read_text(encoding="utf-8"))
             updated_sync = False
+            online_credits: list[str] = []
             for b in sync_data.get("beats", []):
                 if b.get("component") == "StoryVisualCard":
                     bdata = b.get("data") or {}
-                    prompt = bdata.get("imagePrompt")
                     slug = bdata.get("imageSlug") or bdata.get("theme")
-                    if prompt and slug:
-                        gen_p = generate_product_image(prompt, slug, cache_dir=repo_root / "caches" / "product_images")
+                    query = bdata.get("imageQuery") or build_image_query_from_sentence(
+                        str(bdata.get("detail", "")), str(bdata.get("headline", ""))
+                    )
+                    if slug:
+                        online_res = fetch_online_scene_image(
+                            query, slug, cache_dir=repo_root / "caches" / "online_images"
+                        )
+                        if online_res is not None:
+                            gen_p, lic_p = online_res
+                            lic_meta = json.loads(lic_p.read_text(encoding="utf-8"))
+                            if lic_meta.get("attribution"):
+                                online_credits.append(str(lic_meta["attribution"]))
+                        else:
+                            gen_p = find_library_photo_for_theme(
+                                str(bdata.get("theme", "savings")),
+                                str(bdata.get("headline", "")),
+                                library_dir=repo_root / "assets" / "backgrounds",
+                            )
                         if gen_p is not None and gen_p.is_file():
-                            local_name = f"prod_{slug}.png"
+                            local_name = f"prod_{slug}{gen_p.suffix}"
                             shutil.copy2(gen_p, job_dir / local_name)
                             bdata["imageSrc"] = f"job_{job['id']}_{local_name}"
                             updated_sync = True
+            if online_credits:
+                meta["online_credits"] = sorted(set(online_credits))
+                (job_dir / "cutout_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
             if updated_sync:
                 sync_path.write_text(json.dumps(sync_data, indent=2, ensure_ascii=False), encoding="utf-8")
         return None
@@ -456,7 +539,7 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             props["photoBackgroundSrc"] = bg_pub
 
         copied_prods: list[Path] = []
-        for prod_f in job_dir.glob("prod_*.png"):
+        for prod_f in list(job_dir.glob("prod_*.png")) + list(job_dir.glob("prod_*.jpg")):
             dest_p = pub_dir / f"job_{job['id']}_{prod_f.name}"
             shutil.copy2(prod_f, dest_p)
             copied_prods.append(dest_p)
@@ -502,6 +585,8 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             lines.append(f"Music: {sync_data['music_title']} ({sync_data.get('music_url', '')})")
         if cut_meta.get("bg_attribution"):
             lines.append(f"Background: {cut_meta['bg_attribution']}")
+        for cred in cut_meta.get("online_credits", []):
+            lines.append(f"Scene Image: {cred}")
         lines.append("Educational only, not investment advice.")
         meta_out.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return {"video_path": str(vid_out), "metadata_path": str(meta_out)}

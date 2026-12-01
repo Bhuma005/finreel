@@ -25,6 +25,16 @@ BG_THEMES: tuple[str, ...] = (
     "gold",
     "stock market",
     "abstract dark lights",
+    "smartphone gadgets",
+    "luxury car",
+    "shopping restaurant",
+    "coffee tea cup",
+    "laptop desk",
+    "house home",
+    "credit card",
+    "office workspace",
+    "family savings",
+    "education books",
 )
 
 REQUIRED_LICENSE_FIELDS: tuple[str, ...] = (

@@ -43,7 +43,11 @@ def _render_html() -> str:
 </head>
 <body>
   <h1>Pick Backgrounds (Human-in-the-Loop Pixabay)</h1>
-  <p class="sub">Click a theme to view top 5 Pixabay candidates. Images are saved to <code>assets/backgrounds/</code> only when you click <strong>Save to Library</strong>.</p>
+  <p class="sub">Click a theme or search any topic to view top 5 Pixabay candidates. Images are saved to <code>assets/backgrounds/</code> only when you click <strong>Save to Library</strong>.</p>
+  <div style="display:flex;gap:8px;margin-bottom:14px;max-width:520px;">
+    <input id="customQuery" type="text" placeholder="Search any topic (e.g. sports car, coffee, iphone)..." style="flex:1;padding:10px 12px;border-radius:10px;border:1px solid #383b4a;background:#1c1e27;color:#f7f5f0;" />
+    <button class="theme-btn active" onclick="const q=document.getElementById('customQuery').value.trim(); if(q) loadTheme(q);">Search</button>
+  </div>
   <div class="themes" id="themes"></div>
   <div class="status" id="status">Select a theme above to load top 5 Pixabay results.</div>
   <div class="grid" id="grid"></div>
