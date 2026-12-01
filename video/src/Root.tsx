@@ -100,9 +100,16 @@ export const RemotionRoot: React.FC = () => {
         width={CANVAS.width}
         height={CANVAS.height}
         defaultProps={DEFAULT_SYNCED_PROPS}
-        calculateMetadata={({ props }) => ({
-          durationInFrames: props.durationInFrames ?? 1410,
-        })}
+        calculateMetadata={({ props }) => {
+          const ar = props.aspectRatio ?? "9:16";
+          const width = ar === "16:9" ? 1920 : 1080;
+          const height = ar === "16:9" ? 1080 : ar === "1:1" ? 1080 : 1920;
+          return {
+            durationInFrames: props.durationInFrames ?? 1410,
+            width,
+            height,
+          };
+        }}
       />
     </>
   );

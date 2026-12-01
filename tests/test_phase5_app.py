@@ -193,7 +193,10 @@ def test_api_photo_validation_llm_limit_settings_disk_and_cleanup(tmp_path: Path
 
     # Settings + disk + delete
     client.post("/api/settings", json={"voice_ref_dir": "my_voice", "music_dir": "my_music"})
-    assert client.get("/api/settings").json() == {"voice_ref_dir": "my_voice", "music_dir": "my_music"}
+    s_json = client.get("/api/settings").json()
+    assert s_json["voice_ref_dir"] == "my_voice"
+    assert s_json["music_dir"] == "my_music"
+    assert s_json["channel_name"] == "@FinReelTelugu"
     assert client.get("/api/disk").json()["job_render_count"] == 1
     assert client.delete(f"/api/jobs/{jid}").json()["deleted"] is True
 

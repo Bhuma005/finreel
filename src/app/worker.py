@@ -179,7 +179,7 @@ def _split_sentences(text: str) -> list[str]:
 def storyboard_to_sentence_specs(sb: Any) -> list[Any]:
     """Convert Storyboard into sentence-level SentenceSpecs (~3s opening photo, exact voice-to-visual sync)."""
     from src.pipeline.sync import SentenceSpec
-    from src.vision.product_images import build_motion_card_for_sentence
+    from src.vision.product_images import build_motion_card_for_sentence, build_script_matched_visuals
 
     calc_results = [
         (c.result if hasattr(c, "result") else {}) for c in getattr(sb, "calculations", [])
@@ -198,7 +198,7 @@ def storyboard_to_sentence_specs(sb: Any) -> list[Any]:
             s.english_text,
             calc_results,
         )
-        variants = _build_story_split_variants(s.english_text, s.english_caption, s.beat, used_themes=used_themes)
+        variants = build_script_matched_visuals(s.english_text, s.english_caption, s.beat, used_queries=used_themes)
         te_sents = _split_sentences(s.voice_text)
         en_sents = _split_sentences(s.english_text)
 
@@ -215,7 +215,7 @@ def storyboard_to_sentence_specs(sb: Any) -> list[Any]:
                 if p_idx == 0:
                     p_comp, p_data, p_cap = comp, data, s.english_caption
                 else:
-                    sub_vars = _build_story_split_variants(en_part, s.english_caption, s.beat, used_themes=used_themes)
+                    sub_vars = build_script_matched_visuals(en_part, s.english_caption, s.beat, used_queries=used_themes)
                     if sub_vars:
                         p_comp, p_data, p_cap = sub_vars[0]
                     else:
@@ -322,13 +322,33 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
 
         sb = Storyboard.model_validate_json((job_dir / "script.json").read_text(encoding="utf-8"))
         specs = storyboard_to_sentence_specs(sb)
+        user_speed = float(job.get("voice_speed") or 1.0)
+        if abs(user_speed - 1.0) > 0.01:
+            for sp in specs:
+                sp.speed = round(max(0.85, min(1.3, user_speed)), 2)
 
         music_dir = settings.get("music_dir", "music")
         tracks, _ = load_licensed_library(music_dir)
-        selected_music = next(
-            (t for t in tracks if "691837" in t.source_url or t.title == "Easy Going Music Loop"),
-            None,
-        ) or select_music_track(tracks, preferred_bpm=(90.0, 100.0), mood="calm")
+        music_choice = (job.get("music_choice") or "auto").strip()
+        selected_music = None
+        if music_choice and music_choice != "auto":
+            selected_music = next(
+                (t for t in tracks if t.audio_path.name == music_choice or t.title == music_choice),
+                None,
+            )
+            if selected_music is None:
+                direct_m = (Path(music_dir) / Path(music_choice).name).resolve()
+                if direct_m.is_file():
+                    from types import SimpleNamespace
+
+                    selected_music = SimpleNamespace(
+                        audio_path=direct_m, bpm=95.0, title=direct_m.stem, source_url=""
+                    )
+        if selected_music is None:
+            selected_music = next(
+                (t for t in tracks if "691837" in t.source_url or t.title == "Easy Going Music Loop"),
+                None,
+            ) or select_music_track(tracks, preferred_bpm=(90.0, 100.0), mood="calm")
         beat_grid = (
             detect_beat_grid(selected_music.audio_path, bpm_hint=selected_music.bpm)
             if selected_music is not None
@@ -411,6 +431,7 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
                     "data": b.data,
                     "photoMode": b.photo_mode,
                     "sceneMode": b.scene_mode,
+                    "disclaimer": settings.get("disclaimer_text") or "Educational only, not investment advice",
                     "transitionIn": tr_by_to[b.sentence_id].transition_type if b.sentence_id in tr_by_to else None,
                 }
                 for b in sync_res.beats
@@ -442,53 +463,105 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
 
         face_box = detect_cutout_face_box(cutout_out)
         meta: dict[str, Any] = {"face_box": face_box, "bg_attribution": ""}
-        lib_entries = load_background_library(repo_root / "assets" / "backgrounds")
-        if lib_entries:
-            winner, _, _ = select_background_from_library(
-                job["idea"],
-                library_dir=repo_root / "assets" / "backgrounds",
-                qa_dir=job_dir / "qa_backgrounds",
+        bg_choice = (job.get("background_choice") or "auto").strip()
+        custom_bg = next(iter(list(job_dir.glob("bg_custom.*"))), None)
+        if bg_choice == "custom" and custom_bg is not None and custom_bg.is_file():
+            shutil.copy2(custom_bg, job_dir / "bg_photo.jpg")
+            meta["bg_attribution"] = "Custom uploaded background"
+        elif bg_choice != "auto":
+            picked = (repo_root / "assets" / "backgrounds" / Path(bg_choice).name).resolve()
+            if picked.is_file():
+                shutil.copy2(picked, job_dir / "bg_photo.jpg")
+                meta["bg_attribution"] = f"Selected local background: {picked.name}"
+        else:
+            from src.vision.online_images import build_image_query_from_sentence, fetch_online_scene_image
+
+            bg_q = build_image_query_from_sentence(job["idea"], "")
+            online_bg = fetch_online_scene_image(
+                bg_q, f"bg_{job['id']}", cache_dir=repo_root / "caches" / "online_images"
             )
-            shutil.copy2(winner.entry.image_path, job_dir / "bg_photo.jpg")
-            meta["bg_attribution"] = f"Image by {winner.entry.photographer} on Pixabay ({winner.entry.page_url})"
+            if online_bg is not None and online_bg[0].is_file():
+                shutil.copy2(online_bg[0], job_dir / "bg_photo.jpg")
+                lic_m = json.loads(online_bg[1].read_text(encoding="utf-8"))
+                meta["bg_attribution"] = str(lic_m.get("attribution") or f"Openverse ({bg_q})")
+            else:
+                lib_entries = load_background_library(repo_root / "assets" / "backgrounds")
+                if lib_entries:
+                    winner, _, _ = select_background_from_library(
+                        job["idea"],
+                        library_dir=repo_root / "assets" / "backgrounds",
+                        qa_dir=job_dir / "qa_backgrounds",
+                    )
+                    shutil.copy2(winner.entry.image_path, job_dir / "bg_photo.jpg")
+                    meta["bg_attribution"] = f"Image by {winner.entry.photographer} on Pixabay ({winner.entry.page_url})"
         (job_dir / "cutout_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
-        # Fetch script-matched online images via Openverse (CC0/CC-BY/PDM) with local library fallback
+        # Fetch bulk script-matched online images via Openverse (CC0/CC-BY/PDM) with local library fallback
         sync_path = job_dir / "sync.json"
         if sync_path.is_file():
-            from src.vision.online_images import build_image_query_from_sentence, fetch_online_scene_image
+            from src.vision.online_images import (
+                build_image_queries_for_sentence,
+                fetch_online_image_batch,
+            )
             from src.vision.product_images import find_library_photo_for_theme
 
             sync_data = json.loads(sync_path.read_text(encoding="utf-8"))
             updated_sync = False
             online_credits: list[str] = []
+            used_online_urls: set[str] = set()
+            cache_dir = repo_root / "caches" / "online_images"
             for b in sync_data.get("beats", []):
                 if b.get("component") == "StoryVisualCard":
                     bdata = b.get("data") or {}
-                    slug = bdata.get("imageSlug") or bdata.get("theme")
-                    query = bdata.get("imageQuery") or build_image_query_from_sentence(
-                        str(bdata.get("detail", "")), str(bdata.get("headline", ""))
-                    )
-                    if slug:
-                        online_res = fetch_online_scene_image(
-                            query, slug, cache_dir=repo_root / "caches" / "online_images"
-                        )
-                        if online_res is not None:
-                            gen_p, lic_p = online_res
-                            lic_meta = json.loads(lic_p.read_text(encoding="utf-8"))
-                            if lic_meta.get("attribution"):
-                                online_credits.append(str(lic_meta["attribution"]))
-                        else:
-                            gen_p = find_library_photo_for_theme(
-                                str(bdata.get("theme", "savings")),
-                                str(bdata.get("headline", "")),
-                                library_dir=repo_root / "assets" / "backgrounds",
+                    slug = str(bdata.get("imageSlug") or bdata.get("theme") or "scene")
+                    queries = list(bdata.get("imageQueries") or [])
+                    if not queries:
+                        primary_q = bdata.get("imageQuery")
+                        queries = (
+                            [str(primary_q)]
+                            if primary_q
+                            else build_image_queries_for_sentence(
+                                str(bdata.get("detail", "")), str(bdata.get("headline", "")), count=3
                             )
-                        if gen_p is not None and gen_p.is_file():
-                            local_name = f"prod_{slug}{gen_p.suffix}"
-                            shutil.copy2(gen_p, job_dir / local_name)
-                            bdata["imageSrc"] = f"job_{job['id']}_{local_name}"
-                            updated_sync = True
+                        )
+                    fetched_paths: list[Path] = []
+                    for q_idx, q in enumerate(queries[:3]):
+                        batch = fetch_online_image_batch(
+                            str(q),
+                            f"{slug}_q{q_idx}",
+                            count=2 if q_idx == 0 else 1,
+                            cache_dir=cache_dir,
+                            exclude_urls=used_online_urls,
+                        )
+                        for gen_p, lic_p in batch:
+                            if gen_p.is_file():
+                                fetched_paths.append(gen_p)
+                            if lic_p.is_file():
+                                lic_meta = json.loads(lic_p.read_text(encoding="utf-8"))
+                                if lic_meta.get("page_url"):
+                                    used_online_urls.add(str(lic_meta["page_url"]))
+                                if lic_meta.get("attribution"):
+                                    online_credits.append(str(lic_meta["attribution"]))
+                        if len(fetched_paths) >= 4:
+                            break
+                    if not fetched_paths:
+                        fallback_p = find_library_photo_for_theme(
+                            str(bdata.get("theme", "savings")),
+                            str(bdata.get("headline", "")),
+                            library_dir=repo_root / "assets" / "backgrounds",
+                        )
+                        if fallback_p is not None and fallback_p.is_file():
+                            fetched_paths.append(fallback_p)
+                    if fetched_paths:
+                        copied_srcs: list[str] = []
+                        for f_idx, src_p in enumerate(fetched_paths[:4]):
+                            local_name = f"prod_{slug}_{f_idx}{src_p.suffix}"
+                            shutil.copy2(src_p, job_dir / local_name)
+                            copied_srcs.append(f"job_{job['id']}_{local_name}")
+                        bdata["imageSrc"] = copied_srcs[0]
+                        if len(copied_srcs) > 1:
+                            bdata["extraImages"] = copied_srcs[1:]
+                        updated_sync = True
             if online_credits:
                 meta["online_credits"] = sorted(set(online_credits))
                 (job_dir / "cutout_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
@@ -520,16 +593,20 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
         shutil.copy2(job_dir / "cutout.png", pub_dir / cutout_pub)
         shutil.copy2(job_dir / "voice_mix.wav", pub_dir / audio_pub)
 
+        av_pos = job.get("avatar_pos") or "top-left"
         props: dict[str, Any] = {
             "cutoutSrc": cutout_pub,
             "audioSrc": audio_pub,
             "seed": sync_data.get("motion_seed", 1),
             "durationInFrames": sync_data["total_frames"],
-            "captionLanguage": "en",
-            "headlineLanguage": "en",
-            "showCornerAvatar": True,
-            "cornerAvatarPosition": "top-left",
-            "channelName": "@FinReelTelugu",
+            "captionLanguage": job.get("caption_language") or "en",
+            "captionStyle": job.get("caption_style") or "classic-pill",
+            "headlineLanguage": job.get("headline_language") or "en",
+            "aspectRatio": job.get("aspect_ratio") or "9:16",
+            "cardScale": float(job.get("card_scale") or 1.0),
+            "showCornerAvatar": av_pos != "none",
+            "cornerAvatarPosition": "top-right" if av_pos == "top-right" else "top-left",
+            "channelName": settings.get("channel_name") or "@FinReelTelugu",
             "cutoutFaceBox": cut_meta["face_box"],
             "beats": sync_data["beats"],
         }
@@ -647,6 +724,10 @@ class JobWorker:
                     if res:
                         final_paths.update(res)
                     self.db.update_job(job_id, last_completed_stage=stage)
+                    latest = self.db.get_job(job_id) or job
+                    if stage == "script" and int(latest.get("plan_only") or 0) == 1:
+                        self.db.update_job(job_id, status="planned", error="")
+                        return True
 
                 vid_p = final_paths.get("video_path") or str(job_dir / "video.mp4")
                 meta_p = final_paths.get("metadata_path") or str(job_dir / "metadata.txt")

@@ -126,15 +126,40 @@ def build_motion_card_for_sentence(
             "prefix": prefix,
             "suffix": "%" if prefix == "" and "%" in english_text else "",
             "label": caption,
-            "sublabel": english_text[:72],
+            "sublabel": english_text.strip(),
+        }
+
+    low = english_text.lower()
+    if any(k in low for k in ("inflation", "vanish", "purchas", "steal", "erode", "cost", "skyrocket")):
+        return "BarChart", {
+            "items": [
+                {"label": "Yr 1", "value": 100, "displayValue": "100%"},
+                {"label": "Yr 5", "value": 74, "displayValue": "74%"},
+                {"label": "Yr 10", "value": 54, "displayValue": "54%", "highlight": True},
+            ],
+            "caption": caption,
+        }
+    if any(k in low for k in ("invest", "compound", "grow", "wealth", "millionaire", "crore", "journey")):
+        return "LineChart", {
+            "points": [
+                {"year": "Yr 1", "value": 10, "display": "1×"},
+                {"year": "Yr 5", "value": 24, "display": "2.4×"},
+                {"year": "Yr 10", "value": 56, "display": "5.6×"},
+            ],
+            "caption": caption,
+        }
+    if any(k in low for k in ("judge", "reject", "laugh", "appear", "clothes", "invisible", "pretend")):
+        return "MythFact", {
+            "myth": "Lifestyle & clothes show real wealth",
+            "fact": caption if len(caption) > 12 else "True wealth is often invisible",
         }
 
     words = [w.strip(".,!?\"'") for w in english_text.split() if len(w.strip(".,!?\"'")) > 2]
     if variant_idx % 2 == 0:
         return "FlowDiagram", {
             "nodes": [
-                {"label": beat.upper(), "sub": " ".join(words[:3]) or caption},
-                {"label": "Key Turn", "sub": " ".join(words[3:6]) or "Think Ahead"},
+                {"label": beat.upper(), "sub": " ".join(words[:4]) or caption},
+                {"label": "Key Detail", "sub": " ".join(words[4:8]) or "Think Ahead"},
                 {"label": "Takeaway", "sub": caption, "highlight": True},
             ]
         }
@@ -142,7 +167,7 @@ def build_motion_card_for_sentence(
     return "ProgressRing", {
         "percent": pct,
         "label": caption,
-        "sublabel": english_text[:72],
+        "sublabel": english_text.strip(),
     }
 
 
@@ -190,7 +215,8 @@ def extract_unique_story_visuals(
                     {
                         "theme": "bank" if beat in ("problem", "hook") else "savings",
                         "headline": caption,
-                        "detail": english_text[:90],
+                        "detail": english_text.strip(),
+                        "badgeText": beat.upper(),
                         "imageSlug": slug,
                         "imageQuery": q,
                     },
@@ -205,6 +231,75 @@ def extract_unique_story_visuals(
         sent = sentences[idx] if idx < len(sentences) else english_text
         m_comp, m_data = build_motion_card_for_sentence(sent, caption, beat, variant_idx=idx)
         cards.append((m_comp, m_data, caption))
+    return cards[:4]
+
+
+def _extract_clause_points(english_text: str) -> list[str]:
+    """Split a narration sentence into clean readable key points without mid-word truncation."""
+    raw_parts = [p.strip(" .,;:") for p in re.split(r"[,;]+|\band\b", english_text) if len(p.strip()) > 12]
+    return [p[0].upper() + p[1:] if p else p for p in raw_parts[:3]]
+
+
+def build_script_matched_visuals(
+    english_text: str,
+    caption: str,
+    beat: str,
+    used_queries: set[str] | None = None,
+) -> list[tuple[str, dict[str, Any], str]]:
+    """Build voice-matched StoryVisualCards (with bulk online image queries + full text) and motion cards."""
+    from src.vision.online_images import build_image_queries_for_sentence
+
+    queries = build_image_queries_for_sentence(english_text, caption, count=3)
+    used = used_queries if used_queries is not None else set()
+    primary_q = next((q for q in queries if q not in used), queries[0])
+    used.add(primary_q)
+
+    clauses = _extract_clause_points(english_text)
+    theme = "bank" if beat in ("problem", "hook") else "savings"
+    cards: list[tuple[str, dict[str, Any], str]] = [
+        (
+            "StoryVisualCard",
+            {
+                "theme": theme,
+                "badgeText": beat.upper(),
+                "headline": caption,
+                "detail": english_text.strip(),
+                "keyPoints": clauses,
+                "imageSlug": f"bulk_{abs(hash(primary_q + beat)) % 100000}",
+                "imageQuery": primary_q,
+                "imageQueries": queries,
+            },
+            caption,
+        )
+    ]
+
+    # Alternate 50/50: Photo -> Motion Graph -> Photo -> Motion Graph
+    m_comp, m_data = build_motion_card_for_sentence(english_text, caption, beat, variant_idx=0)
+    cards.append((m_comp, m_data, caption))
+
+    if len(queries) >= 2:
+        sec_q = next((q for q in queries[1:] if q not in used), queries[1])
+        used.add(sec_q)
+        cards.append(
+            (
+                "StoryVisualCard",
+                {
+                    "theme": theme,
+                    "badgeText": beat.upper(),
+                    "headline": clauses[1] if len(clauses) > 1 else caption,
+                    "detail": english_text.strip(),
+                    "keyPoints": clauses,
+                    "imageSlug": f"bulk_{abs(hash(sec_q + english_text[:20])) % 100000}",
+                    "imageQuery": sec_q,
+                    "imageQueries": list(reversed(queries)),
+                },
+                clauses[1] if len(clauses) > 1 else caption,
+            )
+        )
+
+    m_comp2, m_data2 = build_motion_card_for_sentence(english_text, caption, beat, variant_idx=1)
+    if m_comp2 != m_comp:
+        cards.append((m_comp2, m_data2, caption))
     return cards[:4]
 
 

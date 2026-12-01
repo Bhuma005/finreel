@@ -19,49 +19,186 @@ STOPWORDS = {
     "had", "was", "were", "are", "but", "not", "you", "your", "his", "her", "she",
     "him", "who", "what", "why", "how", "dont", "don't", "judge", "books", "cover",
     "one", "day", "man", "woman", "friend", "friends", "same", "just", "even",
-    "revealed", "assumed", "identity", "looked", "saw",
+    "revealed", "assumed", "identity", "looked", "saw", "next", "right", "away",
+    "true", "often", "only", "more", "most", "very", "much", "many", "some",
+    "walked", "returned", "wearing", "carrying", "asking", "took", "look",
+    "laughed", "rudely", "rejected", "yesterday", "future", "stories", "story",
+    "never", "person", "people", "worth", "always", "follow", "could", "would",
+}
+
+CONCRETE_VISUAL_TERMS: dict[str, str] = {
+    "bank": "bank building counter",
+    "officer": "banker office desk",
+    "employee": "office worker desk",
+    "loan": "loan contract signature",
+    "millionaire": "wealthy businessman suit",
+    "suit": "luxury tailored suit",
+    "clothes": "simple casual clothes",
+    "faded": "old worn clothes",
+    "shoes": "old worn shoes",
+    "phone": "mobile phone hand",
+    "keypad": "classic mobile phone",
+    "smartphone": "modern smartphone",
+    "village": "rural village street",
+    "wealth": "gold coins wealth",
+    "money": "currency cash notes",
+    "cash": "cash currency notes",
+    "crore": "indian rupee wealth",
+    "savings": "savings jar coins",
+    "car": "luxury sedan car",
+    "tea": "masala chai cup",
+    "coffee": "coffee cup desk",
+    "shop": "local retail shop",
+    "house": "modern home house",
+    "lifestyle": "luxury lifestyle shopping",
+    "appearance": "business portrait suit",
+    "investor": "stock market investor",
+    "chart": "financial growth chart",
+    "gold": "gold bullion coins",
+    "inflation": "grocery prices shopping cart",
+    "interest": "piggy bank coins savings",
+    "investing": "stock market chart laptop",
+    "investment": "financial growth coins",
+    "deposited": "bank deposit cash",
+    "rupees": "indian rupee currency",
+    "lakh": "currency notes bundle",
+    "safe": "bank vault safe",
+    "secure": "padlock security vault",
+    "thieves": "security lock vault",
+    "time": "hourglass clock desk",
+    "passage": "clock time passing",
+    "wisdom": "reading finance book",
+    "journey": "road path sunrise",
+    "purchasing": "shopping market groceries",
+    "wallet": "leather wallet cash",
+    "budget": "calculator notebook budget",
+    "profit": "upward financial chart",
+    "tax": "tax calculator documents",
+    "retire": "retirement savings planning",
+}
+
+NOISE_WORDS = {
+    "festival", "concert", "canyon", "nps", "hunger", "strike", "calendar",
+    "mathrubhumi", "card punch", "birthday", "selfie", "meme", "screenshot",
+    "comic", "cartoon", "anime", "graffiti", "doodle", "whiteboard",
+    "planning graphic", "sketch", "drawing", "illustration", "postcard",
+    "marathon", "10km", "5km", "runner", "flower show", "chelsea", "sit in",
+    "coding", "flint",
 }
 
 
 def build_image_query_from_sentence(english_text: str, caption: str = "") -> str:
     """Extract 2-3 concrete visual search terms from a narration sentence."""
     words = re.findall(r"[a-zA-Z]{3,}", f"{english_text} {caption}".lower())
+    for w in words:
+        if w in CONCRETE_VISUAL_TERMS:
+            return CONCRETE_VISUAL_TERMS[w]
     chosen: list[str] = []
     for w in words:
         if w not in STOPWORDS and w not in chosen:
             chosen.append(w)
         if len(chosen) >= 3:
             break
-    return " ".join(chosen) if chosen else "finance savings"
+    return " ".join(chosen) if chosen else "business finance office"
 
 
-def fetch_online_scene_image(
+def build_image_queries_for_sentence(
+    english_text: str,
+    caption: str = "",
+    count: int = 3,
+) -> list[str]:
+    """Build up to `count` distinct concrete visual queries from a sentence for bulk reel imagery."""
+    words = re.findall(r"[a-zA-Z]{3,}", f"{english_text} {caption}".lower())
+    queries: list[str] = []
+    for w in words:
+        q = CONCRETE_VISUAL_TERMS.get(w)
+        if q and q not in queries:
+            queries.append(q)
+        if len(queries) >= count:
+            return queries[:count]
+
+    primary = build_image_query_from_sentence(english_text, caption)
+    if primary not in queries:
+        queries.append(primary)
+    fallbacks = ["personal finance planning", "wealth management office", "modern business growth"]
+    for fb in fallbacks:
+        if len(queries) >= count:
+            break
+        if fb not in queries:
+            queries.append(fb)
+    return queries[:count]
+
+
+def _score_openverse_item(item: dict, query_terms: set[str]) -> int:
+    """Score Openverse candidate for title/tag relevance and reject unrelated noise."""
+    title = str(item.get("title") or "").lower()
+    tags_raw = item.get("tags") or []
+    tag_str = " ".join(str(t.get("name", "") if isinstance(t, dict) else t) for t in tags_raw).lower()
+    haystack = f"{title} {tag_str}"
+    if any(nw in haystack and nw not in query_terms for nw in NOISE_WORDS):
+        return -100
+    score = sum(3 for term in query_terms if term in title)
+    score += sum(1 for term in query_terms if term in tag_str)
+    return score
+
+
+def fetch_online_image_batch(
     query: str,
-    slug: str,
+    slug_prefix: str,
+    count: int = 3,
     cache_dir: Path | str = "caches/online_images",
-) -> tuple[Path, Path] | None:
-    """Search Openverse for a real CC0/CC-BY/PDM photo matching `query`, download and cache locally."""
-    safe_slug = re.sub(r"[^a-zA-Z0-9_-]", "_", slug)[:48] or "scene"
+    exclude_urls: set[str] | None = None,
+) -> list[tuple[Path, Path]]:
+    """Search Openverse for up to `count` CC0/CC-BY/PDM photos matching `query`."""
+    safe_prefix = re.sub(r"[^a-zA-Z0-9_-]", "_", slug_prefix)[:40] or "scene"
     out_dir = Path(cache_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    img_path = out_dir / f"{safe_slug}.jpg"
-    meta_path = out_dir / f"{safe_slug}.license.json"
-    if img_path.is_file() and meta_path.is_file() and img_path.stat().st_size > 2000:
-        return img_path, meta_path
+    blocked = exclude_urls if exclude_urls is not None else set()
 
+    cached: list[tuple[Path, Path]] = []
+    for idx in range(1, count + 1):
+        img_p = out_dir / f"{safe_prefix}_{idx}.jpg"
+        meta_p = out_dir / f"{safe_prefix}_{idx}.license.json"
+        if img_p.is_file() and meta_p.is_file() and img_p.stat().st_size > 2000:
+            try:
+                m = json.loads(meta_p.read_text(encoding="utf-8"))
+                page_u = str(m.get("page_url") or "")
+                if page_u and page_u in blocked:
+                    continue
+                if page_u:
+                    blocked.add(page_u)
+            except Exception:
+                pass
+            cached.append((img_p, meta_p))
+    if len(cached) >= count:
+        return cached[:count]
+
+    query_terms = {w.lower() for w in re.findall(r"[a-zA-Z]{3,}", query)}
     params = {
         "q": query,
         "license_type": "commercial",
-        "page_size": 8,
+        "category": "photograph",
+        "page_size": max(15, count * 6),
     }
     headers = {"User-Agent": USER_AGENT}
+    saved: list[tuple[Path, Path]] = list(cached)
+    seen_urls: set[str] = set(blocked)
     try:
         with httpx.Client(timeout=20.0, follow_redirects=True, headers=headers) as client:
             resp = client.get(OPENVERSE_API, params=params)
             if resp.status_code != 200:
-                return None
+                return saved
             results = resp.json().get("results") or []
-            for item in results:
+            ranked = sorted(
+                results,
+                key=lambda it: _score_openverse_item(it, query_terms),
+                reverse=True,
+            )
+            for item in ranked:
+                if len(saved) >= count:
+                    break
+                if _score_openverse_item(item, query_terms) < 0:
+                    continue
                 lic = str(item.get("license", "")).lower()
                 if lic not in ALLOWED_LICENSES:
                     continue
@@ -69,21 +206,27 @@ def fetch_online_scene_image(
                 h = int(item.get("height") or 0)
                 if w < 640 or h < 400:
                     continue
-                dl_url = item.get("url") or item.get("thumbnail")
-                if not dl_url:
+                dl_url = str(item.get("url") or item.get("thumbnail") or "")
+                page_url = str(item.get("foreign_landing_url") or dl_url)
+                if not dl_url or dl_url in seen_urls or page_url in seen_urls:
                     continue
+                seen_urls.add(dl_url)
+                seen_urls.add(page_url)
                 img_resp = client.get(dl_url)
                 if img_resp.status_code != 200 or len(img_resp.content) < 2000:
                     continue
                 ctype = img_resp.headers.get("content-type", "").lower()
-                if "image" not in ctype and not str(dl_url).lower().endswith((".jpg", ".jpeg", ".png")):
+                if "image" not in ctype and not dl_url.lower().endswith((".jpg", ".jpeg", ".png")):
                     continue
+                slot = len(saved) + 1
+                img_path = out_dir / f"{safe_prefix}_{slot}.jpg"
+                meta_path = out_dir / f"{safe_prefix}_{slot}.license.json"
                 img_path.write_bytes(img_resp.content)
                 creator = str(item.get("creator") or "Openverse Contributor").strip()
                 meta = {
                     "provider": "Openverse",
                     "title": str(item.get("title") or query),
-                    "page_url": str(item.get("foreign_landing_url") or dl_url),
+                    "page_url": page_url,
                     "license": lic.upper(),
                     "attribution": f"\"{item.get('title', query)}\" by {creator} ({lic.upper()}) via Openverse",
                     "query": query,
@@ -91,7 +234,25 @@ def fetch_online_scene_image(
                     "height": h,
                 }
                 meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
-                return img_path, meta_path
+                saved.append((img_path, meta_path))
     except Exception:
-        return None
+        return saved
+    return saved
+
+
+def fetch_online_scene_image(
+    query: str,
+    slug: str,
+    cache_dir: Path | str = "caches/online_images",
+) -> tuple[Path, Path] | None:
+    """Search Openverse for a single CC0/CC-BY/PDM photo matching `query`, download and cache locally."""
+    safe_slug = re.sub(r"[^a-zA-Z0-9_-]", "_", slug)[:48] or "scene"
+    out_dir = Path(cache_dir)
+    img_path = out_dir / f"{safe_slug}.jpg"
+    meta_path = out_dir / f"{safe_slug}.license.json"
+    if img_path.is_file() and meta_path.is_file() and img_path.stat().st_size > 2000:
+        return img_path, meta_path
+    batch = fetch_online_image_batch(query, safe_slug, count=1, cache_dir=out_dir)
+    if batch:
+        return batch[0]
     return None

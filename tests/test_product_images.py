@@ -105,3 +105,35 @@ def test_generate_product_image_caches_response(tmp_path: Path) -> None:
     assert p1 is not None and p1.is_file()
     assert p1 == p2
     assert cli.post.call_count == 1
+
+
+def test_build_script_matched_visuals_preserves_full_text_and_bulk_queries() -> None:
+    from src.vision.product_images import build_script_matched_visuals
+
+    sentence = (
+        "A millionaire walked into a quiet village bank wearing faded clothes "
+        "and carrying a basic keypad phone, asking for a small loan."
+    )
+    cards = build_script_matched_visuals(sentence, "The Humble Visitor", "hook", used_queries=set())
+    story_cards = [d for t, d, _ in cards if t == "StoryVisualCard"]
+    assert len(story_cards) >= 2
+    first = story_cards[0]
+    assert first["headline"] == "The Humble Visitor"
+    assert first["detail"] == sentence
+    assert first["badgeText"] == "HOOK"
+    assert len(first["imageQueries"]) >= 2
+    assert all("Smartphones" not in d.get("headline", "") for _, d, _ in cards)
+    # 50/50 alternation: slot 0 is StoryVisualCard, slot 1 is a motion graph (not StoryVisualCard)
+    assert cards[0][0] == "StoryVisualCard"
+    assert cards[1][0] != "StoryVisualCard"
+
+
+def test_conceptual_motion_graphs_for_stories() -> None:
+    from src.vision.product_images import build_motion_card_for_sentence
+
+    c_inf, _ = build_motion_card_for_sentence("Inflation quietly steals your purchasing power.", "Inflation Thief", "problem")
+    c_inv, _ = build_motion_card_for_sentence("Invest early to grow your wealth over time.", "Grow Wealth", "concept")
+    c_myt, _ = build_motion_card_for_sentence("He laughed and judged him by his clothes.", "Quick Judgment", "problem")
+    assert c_inf == "BarChart"
+    assert c_inv == "LineChart"
+    assert c_myt == "MythFact"

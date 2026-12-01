@@ -22,6 +22,8 @@ STATIC_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
 class SettingsUpdate(BaseModel):
     voice_ref_dir: str
     music_dir: str
+    channel_name: str = "@FinReelTelugu"
+    disclaimer_text: str = "Educational only, not investment advice"
 
 
 def create_app(
@@ -60,18 +62,65 @@ def create_app(
     async def create_job(
         idea: str = Form(...),
         mode: str = Form("auto"),
-        photo: UploadFile = File(...),
+        plan_only: bool = Form(False),
+        caption_style: str = Form("classic-pill"),
+        background_choice: str = Form("auto"),
+        music_choice: str = Form("auto"),
+        caption_language: str = Form("en"),
+        headline_language: str = Form("en"),
+        voice_speed: float = Form(1.0),
+        aspect_ratio: str = Form("9:16"),
+        avatar_pos: str = Form("top-left"),
+        card_scale: float = Form(1.0),
+        photo: UploadFile | None = File(None),
+        bg_photo: UploadFile | None = File(None),
     ) -> JSONResponse:
+        import shutil as _shutil
+
         if not idea.strip():
             raise HTTPException(status_code=400, detail="Idea cannot be empty.")
 
-        job = db.create_job(idea=idea, photo_path="", outputs_root=outputs_jobs_dir, mode=mode)
+        settings = db.get_settings()
+        default_photo = Path(settings.get("default_photo_path") or "")
+        if photo is None and not default_photo.is_file():
+            raise HTTPException(
+                status_code=400,
+                detail="Please upload a portrait photo or save a default photo in Settings.",
+            )
+
+        clean_bg = "custom" if bg_photo is not None else (background_choice or "auto")
+        job = db.create_job(
+            idea=idea,
+            photo_path="",
+            outputs_root=outputs_jobs_dir,
+            mode=mode,
+            plan_only=plan_only,
+            caption_style=caption_style,
+            background_choice=clean_bg,
+            music_choice=music_choice,
+            caption_language=caption_language,
+            headline_language=headline_language,
+            voice_speed=voice_speed,
+            aspect_ratio=aspect_ratio,
+            avatar_pos=avatar_pos,
+            card_scale=card_scale,
+        )
         job_dir = Path(job["job_dir"])
-        ext = Path(photo.filename or "photo.jpg").suffix.lower() or ".jpg"
-        if ext not in (".jpg", ".jpeg", ".png", ".webp"):
-            ext = ".jpg"
-        photo_dest = job_dir / f"input_photo{ext}"
-        photo_dest.write_bytes(await photo.read())
+        if bg_photo is not None:
+            bext = Path(bg_photo.filename or "bg.jpg").suffix.lower() or ".jpg"
+            if bext not in (".jpg", ".jpeg", ".png", ".webp"):
+                bext = ".jpg"
+            (job_dir / f"bg_custom{bext}").write_bytes(await bg_photo.read())
+        if photo is not None:
+            ext = Path(photo.filename or "photo.jpg").suffix.lower() or ".jpg"
+            if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+                ext = ".jpg"
+            photo_dest = job_dir / f"input_photo{ext}"
+            photo_dest.write_bytes(await photo.read())
+        else:
+            ext = default_photo.suffix.lower() or ".jpg"
+            photo_dest = job_dir / f"input_photo{ext}"
+            _shutil.copy2(default_photo, photo_dest)
 
         try:
             photo_info = validate_uploaded_photo(photo_dest)
@@ -88,6 +137,23 @@ def create_app(
         if not job:
             raise HTTPException(status_code=404, detail="Job not found.")
         updated = db.retry_job(job_id)
+        return {"job": updated}
+
+    @app.post("/api/jobs/{job_id}/rerender")
+    def rerender_job(job_id: str) -> dict[str, Any]:
+        job = db.get_job(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        vid_p = Path(job["job_dir"]) / "video.mp4"
+        if vid_p.is_file():
+            vid_p.unlink(missing_ok=True)
+        updated = db.update_job(
+            job_id,
+            last_completed_stage="cutout",
+            status="queued",
+            error="",
+            video_path="",
+        )
         return {"job": updated}
 
     @app.delete("/api/jobs/{job_id}")
@@ -164,13 +230,342 @@ def create_app(
             raise HTTPException(status_code=404, detail="Script not generated yet.")
         return _json.loads(sp.read_text(encoding="utf-8"))
 
+    @app.put("/api/jobs/{job_id}/script")
+    def update_job_script(job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        import json as _json
+
+        job = db.get_job(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        sp = Path(job["job_dir"]) / "script.json"
+        if not sp.is_file():
+            raise HTTPException(status_code=404, detail="Script not generated yet.")
+        sb = _json.loads(sp.read_text(encoding="utf-8"))
+        incoming_scenes = {str(s.get("id")): s for s in (payload.get("scenes") or []) if s.get("id")}
+        for s in sb.get("scenes", []):
+            patch = incoming_scenes.get(str(s.get("id")))
+            if patch:
+                for key in ("english_caption", "english_text", "telugu_text", "voice_text"):
+                    if key in patch and isinstance(patch[key], str):
+                        s[key] = patch[key].strip()
+        sp.write_text(_json.dumps(sb, indent=2, ensure_ascii=False), encoding="utf-8")
+        return sb
+
+    @app.post("/api/jobs/{job_id}/approve")
+    def approve_job_plan(job_id: str) -> dict[str, Any]:
+        job = db.get_job(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        updated = db.update_job(job_id, plan_only=0, status="queued", error="")
+        return {"job": updated}
+
+    @app.get("/api/jobs/{job_id}/audio")
+    def get_job_audio(job_id: str) -> FileResponse:
+        job = db.get_job(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        jdir = Path(job["job_dir"])
+        for fname in ("voice_mix.wav", "voice_stem.wav"):
+            p = jdir / fname
+            if p.is_file():
+                return FileResponse(p, media_type="audio/wav")
+        raise HTTPException(status_code=404, detail="Audio not generated yet.")
+
+    @app.get("/api/openverse/search")
+    def openverse_search(q: str) -> dict[str, Any]:
+        import httpx as _httpx
+
+        query = q.strip()
+        if not query:
+            return {"results": []}
+        try:
+            with _httpx.Client(timeout=12.0, headers={"User-Agent": "FinReelLocalStudio/1.0"}) as cli:
+                resp = cli.get(
+                    "https://api.openverse.org/v1/images/",
+                    params={"q": query, "license_type": "commercial", "category": "photograph", "page_size": 8},
+                )
+                if resp.status_code != 200:
+                    return {"results": []}
+                items = []
+                for it in resp.json().get("results") or []:
+                    if str(it.get("license", "")).lower() not in {"cc0", "pdm", "by", "by-sa"}:
+                        continue
+                    url = it.get("url") or it.get("thumbnail")
+                    if not url:
+                        continue
+                    items.append({
+                        "title": str(it.get("title") or query),
+                        "url": str(url),
+                        "thumbnail": str(it.get("thumbnail") or url),
+                        "creator": str(it.get("creator") or "Openverse Contributor"),
+                        "license": str(it.get("license") or "").upper(),
+                    })
+                return {"results": items[:8]}
+        except Exception:
+            return {"results": []}
+
+    @app.post("/api/jobs/{job_id}/beats/{beat_idx}/swap-image")
+    def swap_beat_image(job_id: str, beat_idx: int, payload: dict[str, Any]) -> dict[str, Any]:
+        import json as _json
+        import httpx as _httpx
+
+        job = db.get_job(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        sp = Path(job["job_dir"]) / "sync.json"
+        if not sp.is_file():
+            raise HTTPException(status_code=404, detail="Sync timeline not ready.")
+        img_url = str(payload.get("url") or "").strip()
+        slot = int(payload.get("slot") or 0)
+        if not img_url.startswith(("http://", "https://")):
+            raise HTTPException(status_code=400, detail="Invalid image URL.")
+
+        sync_data = _json.loads(sp.read_text(encoding="utf-8"))
+        beats = sync_data.get("beats") or []
+        if beat_idx < 0 or beat_idx >= len(beats):
+            raise HTTPException(status_code=404, detail="Beat not found.")
+
+        with _httpx.Client(timeout=15.0, follow_redirects=True, headers={"User-Agent": "FinReelLocalStudio/1.0"}) as cli:
+            r = cli.get(img_url)
+            if r.status_code != 200 or len(r.content) < 2000:
+                raise HTTPException(status_code=400, detail="Failed to download selected image.")
+        local_name = f"prod_swap_{beat_idx}_{slot}.jpg"
+        (Path(job["job_dir"]) / local_name).write_bytes(r.content)
+        pub_name = f"job_{job_id}_{local_name}"
+
+        bdata = beats[beat_idx].setdefault("data", {})
+        if slot == 0:
+            bdata["imageSrc"] = pub_name
+        else:
+            extras = list(bdata.get("extraImages") or [])
+            while len(extras) < slot:
+                extras.append(pub_name)
+            extras[slot - 1] = pub_name
+            bdata["extraImages"] = extras
+        sp.write_text(_json.dumps(sync_data, indent=2, ensure_ascii=False), encoding="utf-8")
+        return {"sync": sync_data, "asset": pub_name}
+
+    @app.get("/api/jobs/{job_id}/sync")
+    def get_job_sync(job_id: str) -> dict[str, Any]:
+        import json as _json
+
+        job = db.get_job(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        sp = Path(job["job_dir"]) / "sync.json"
+        if not sp.is_file():
+            raise HTTPException(status_code=404, detail="Sync timeline not generated yet.")
+        return _json.loads(sp.read_text(encoding="utf-8"))
+
+    @app.get("/api/jobs/{job_id}/credits")
+    def get_job_credits(job_id: str) -> dict[str, Any]:
+        import json as _json
+
+        job = db.get_job(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        cp = Path(job["job_dir"]) / "cutout_meta.json"
+        if not cp.is_file():
+            return {"online_credits": [], "bg_attribution": None}
+        return _json.loads(cp.read_text(encoding="utf-8"))
+
+    @app.get("/api/jobs/{job_id}/assets/{filename}")
+    def get_job_asset(job_id: str, filename: str) -> FileResponse:
+        job = db.get_job(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        safe_name = Path(filename).name
+        if safe_name != filename or Path(safe_name).suffix.lower() not in {".jpg", ".jpeg", ".png"}:
+            raise HTTPException(status_code=400, detail="Invalid asset filename.")
+        # Strip Remotion public prefix 'job_<id>_' if passed from sync.json
+        prefix = f"job_{job_id}_"
+        disk_name = safe_name[len(prefix) :] if safe_name.startswith(prefix) else safe_name
+        asset_path = (Path(job["job_dir"]) / disk_name).resolve()
+        if not asset_path.is_file() or asset_path.parent != Path(job["job_dir"]).resolve():
+            raise HTTPException(status_code=404, detail="Asset not found.")
+        media_type = "image/png" if asset_path.suffix.lower() == ".png" else "image/jpeg"
+        return FileResponse(asset_path, media_type=media_type)
+
+    @app.get("/api/jobs/{job_id}/cover")
+    def export_job_cover(job_id: str) -> FileResponse:
+        import subprocess as _sub
+
+        job = db.get_job(job_id)
+        if not job or not job.get("video_path") or not Path(job["video_path"]).is_file():
+            raise HTTPException(status_code=404, detail="Completed video not found.")
+        vid_p = Path(job["video_path"])
+        cover_p = Path(job["job_dir"]) / "cover.png"
+        if not cover_p.is_file():
+            _sub.run(
+                ["ffmpeg", "-y", "-ss", "1.2", "-i", str(vid_p), "-frames:v", "1", str(cover_p)],
+                capture_output=True,
+                check=True,
+            )
+        return FileResponse(
+            cover_p,
+            media_type="image/png",
+            headers={"Content-Disposition": f'attachment; filename="{job_id}_cover.png"'},
+        )
+
+    @app.get("/api/backgrounds")
+    def list_backgrounds() -> dict[str, Any]:
+        bg_dir = Path("assets/backgrounds")
+        if not bg_dir.is_dir():
+            return {"backgrounds": []}
+        items = [
+            {"name": p.name, "url": f"/api/backgrounds/{p.name}"}
+            for p in sorted(bg_dir.iterdir())
+            if p.is_file() and p.suffix.lower() in {".jpg", ".jpeg", ".png"}
+        ]
+        return {"backgrounds": items}
+
+    @app.get("/api/backgrounds/{filename}")
+    def get_background_file(filename: str) -> FileResponse:
+        bg_dir = Path("assets/backgrounds").resolve()
+        safe = Path(filename).name
+        if safe != filename or Path(safe).suffix.lower() not in {".jpg", ".jpeg", ".png"}:
+            raise HTTPException(status_code=400, detail="Invalid background filename.")
+        p = (bg_dir / safe).resolve()
+        if not p.is_file() or p.parent != bg_dir:
+            raise HTTPException(status_code=404, detail="Background not found.")
+        return FileResponse(p, media_type="image/png" if p.suffix.lower() == ".png" else "image/jpeg")
+
+    @app.get("/api/music")
+    def list_music_tracks() -> dict[str, Any]:
+        music_dir = Path(db.get_settings().get("music_dir") or "music")
+        if not music_dir.is_dir():
+            return {"tracks": []}
+        items = [
+            {"name": p.name, "title": p.stem.replace("_", " "), "url": f"/api/music/{p.name}"}
+            for p in sorted(music_dir.iterdir())
+            if p.is_file() and p.suffix.lower() in {".wav", ".mp3", ".ogg"}
+        ]
+        return {"tracks": items}
+
+    @app.get("/api/music/{filename}")
+    def get_music_file(filename: str) -> FileResponse:
+        music_dir = Path(db.get_settings().get("music_dir") or "music").resolve()
+        safe = Path(filename).name
+        if safe != filename or Path(safe).suffix.lower() not in {".wav", ".mp3", ".ogg"}:
+            raise HTTPException(status_code=400, detail="Invalid music filename.")
+        p = (music_dir / safe).resolve()
+        if not p.is_file() or p.parent != music_dir:
+            raise HTTPException(status_code=404, detail="Music track not found.")
+        media = "audio/mpeg" if p.suffix.lower() == ".mp3" else "audio/wav"
+        return FileResponse(p, media_type=media)
+
+    @app.get("/api/sfx")
+    def list_sfx() -> dict[str, Any]:
+        return {
+            "sfx": [
+                {"id": "", "label": "Auto"},
+                {"id": "whoosh", "label": "Whoosh"},
+                {"id": "swipe", "label": "Swipe"},
+                {"id": "pop", "label": "Pop"},
+                {"id": "riser", "label": "Riser"},
+                {"id": "tick", "label": "Tick"},
+                {"id": "sting", "label": "Sting"},
+            ]
+        }
+
+    @app.get("/api/sfx/{kind}")
+    def get_sfx_preview(kind: str) -> FileResponse:
+        from src.voice.sfx import ensure_procedural_sfx_cache, select_freesound_sfx
+
+        clean = kind.strip().lower()
+        if clean not in {"whoosh", "swipe", "pop", "riser", "tick", "sting"}:
+            raise HTTPException(status_code=404, detail="Unknown SFX kind.")
+        freesound = select_freesound_sfx("sfx/shortlist")
+        if clean in freesound and freesound[clean].is_file():
+            return FileResponse(freesound[clean], media_type="audio/mpeg")
+        proc = ensure_procedural_sfx_cache("caches/sfx")
+        if clean in proc and proc[clean].is_file():
+            return FileResponse(proc[clean], media_type="audio/wav")
+        raise HTTPException(status_code=404, detail="SFX file not found.")
+
+    @app.post("/api/jobs/{job_id}/beats/{beat_idx}/fx")
+    def update_beat_fx(job_id: str, beat_idx: int, payload: dict[str, Any]) -> dict[str, Any]:
+        import json as _json
+
+        job = db.get_job(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        sp = Path(job["job_dir"]) / "sync.json"
+        if not sp.is_file():
+            raise HTTPException(status_code=404, detail="Sync timeline not ready.")
+        sync_data = _json.loads(sp.read_text(encoding="utf-8"))
+        beats = sync_data.get("beats") or []
+        if beat_idx < 0 or beat_idx >= len(beats):
+            raise HTTPException(status_code=404, detail="Beat not found.")
+        if "sticker" in payload:
+            beats[beat_idx]["sticker"] = str(payload["sticker"] or "")
+        if "sfx" in payload:
+            beats[beat_idx]["sfx"] = str(payload["sfx"] or "")
+        sp.write_text(_json.dumps(sync_data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+        # Re-mix SFX if custom sfx was updated and voice_stem exists
+        jdir = Path(job["job_dir"])
+        stem_wav = jdir / "voice_stem.wav"
+        if "sfx" in payload and stem_wav.is_file():
+            from src.voice.music_sync import mix_voice_music_sfx
+            from src.voice.sfx import render_sfx_track
+
+            sfx_events = []
+            for b in beats:
+                custom_sfx = b.get("sfx")
+                if custom_sfx:
+                    sfx_events.append((float(b["startFrame"]) / 30.0, str(custom_sfx)))
+                elif b.get("transitionIn"):
+                    t_type = b["transitionIn"]
+                    kind = "whoosh" if t_type in ("zoom-through", "push", "iris") else ("swipe" if t_type in ("wipe", "flip") else "pop")
+                    sfx_events.append((float(b["startFrame"]) / 30.0, kind))
+            sfx_wav = jdir / "sfx.wav"
+            render_sfx_track(
+                float(sync_data.get("total_seconds") or 45.0),
+                sfx_events,
+                voice_peak_dbfs=-3.0,
+                out_wav_path=sfx_wav,
+            )
+            mix_voice_music_sfx(stem_wav, jdir / "voice_mix.wav", sfx_wav=sfx_wav)
+        return {"sync": sync_data}
+
     @app.get("/api/settings")
     def get_settings() -> dict[str, str]:
         return db.get_settings()
 
     @app.post("/api/settings")
     def update_settings(payload: SettingsUpdate) -> dict[str, str]:
-        return db.update_settings({"voice_ref_dir": payload.voice_ref_dir, "music_dir": payload.music_dir})
+        return db.update_settings(
+            {
+                "voice_ref_dir": payload.voice_ref_dir,
+                "music_dir": payload.music_dir,
+                "channel_name": payload.channel_name or "@FinReelTelugu",
+                "disclaimer_text": payload.disclaimer_text or "Educational only, not investment advice",
+            }
+        )
+
+    @app.post("/api/settings/default-photo")
+    async def upload_default_photo(photo: UploadFile = File(...)) -> dict[str, Any]:
+        ext = Path(photo.filename or "portrait.jpg").suffix.lower() or ".jpg"
+        if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+            ext = ".jpg"
+        dest = Path(db.db_path).parent / f"default_portrait{ext}"
+        dest.write_bytes(await photo.read())
+        try:
+            info = validate_uploaded_photo(dest)
+        except Exception as exc:
+            dest.unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=str(exc))
+        settings = db.update_settings({"default_photo_path": str(dest)})
+        return {"settings": settings, "photo_info": info}
+
+    @app.get("/api/settings/default-photo")
+    def get_default_photo() -> FileResponse:
+        p = Path(db.get_settings().get("default_photo_path") or "")
+        if not p.is_file():
+            raise HTTPException(status_code=404, detail="No default portrait saved.")
+        media = "image/png" if p.suffix.lower() == ".png" else "image/jpeg"
+        return FileResponse(p, media_type=media)
 
     @app.get("/api/disk")
     def disk_usage() -> dict[str, Any]:

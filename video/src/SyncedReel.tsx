@@ -22,7 +22,7 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
-import { Captions } from "./components/Captions";
+import { Captions, type CaptionStyleId } from "./components/Captions";
 import { DrawAnnotation } from "./components/DrawAnnotation";
 import { ProgressBar } from "./components/ProgressBar";
 import { SafeAreaGuide } from "./components/SafeAreaGuide";
@@ -70,6 +70,8 @@ export type VisualBeatProps = {
   sceneMode?: "photo" | "visual";
   photoFraming?: "A" | "B" | "C";
   transitionIn?: TransitionType;
+  sticker?: "money" | "alert" | "trophy" | "rocket" | "sparkle" | "";
+  sfx?: string;
 };
 
 export type CutoutFaceBox = {
@@ -85,7 +87,10 @@ export type SyncedReelProps = {
   beats: VisualBeatProps[];
   durationInFrames: number;
   captionLanguage?: "en" | "te";
+  captionStyle?: CaptionStyleId;
   headlineLanguage?: "en" | "te";
+  aspectRatio?: "9:16" | "16:9" | "1:1";
+  cardScale?: number;
   showCornerAvatar?: boolean;
   cornerAvatarPosition?: "top-left" | "top-right";
   showSafeAreaGuide?: boolean;
@@ -206,6 +211,47 @@ const CornerAvatar: React.FC<{
 
 // ---- Visual Scene (constant background per run, sequential content-swap) -----
 
+const StickerBadge: React.FC<{ kind?: string }> = ({ kind }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  if (!kind) return null;
+  const pop = spring({ frame, fps, config: { damping: 12, stiffness: 220 } });
+  const wobble = Math.sin(frame * 0.25) * 4;
+  const labels: Record<string, { icon: string; bg: string }> = {
+    money: { icon: "₹+", bg: "#10B981" },
+    alert: { icon: "!", bg: "#EF4444" },
+    trophy: { icon: "★", bg: "#F59E0B" },
+    rocket: { icon: "↗", bg: "#3B82F6" },
+    sparkle: { icon: "✦", bg: "#A855F7" },
+  };
+  const cfg = labels[kind] ?? { icon: "★", bg: PALETTE.coral };
+  return (
+    <div
+      style={{
+        position: "absolute",
+        top: 18,
+        right: 18,
+        width: 68,
+        height: 68,
+        borderRadius: 20,
+        backgroundColor: cfg.bg,
+        color: "#FFFFFF",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: 34,
+        fontWeight: 900,
+        fontFamily: FONTS.mono,
+        boxShadow: "0 10px 24px rgba(0,0,0,0.25)",
+        transform: `scale(${pop}) rotate(${wobble.toFixed(1)}deg)`,
+        zIndex: 10,
+      }}
+    >
+      {cfg.icon}
+    </div>
+  );
+};
+
 const VisualScene: React.FC<{
   beat: VisualBeatProps;
   runIndex: number;
@@ -214,6 +260,7 @@ const VisualScene: React.FC<{
   transitionIn: TransitionType | null;
   isLastInRun: boolean;
   isFinalBeat?: boolean;
+  cardScale?: number;
 }> = ({
   beat,
   runIndex,
@@ -222,6 +269,7 @@ const VisualScene: React.FC<{
   transitionIn,
   isLastInRun,
   isFinalBeat = false,
+  cardScale = 1.0,
 }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
@@ -293,20 +341,39 @@ const VisualScene: React.FC<{
             gap: 10,
           }}
         >
-          <div
-            style={{
-              fontFamily: FONTS.mono,
-              fontSize: 28,
-              fontWeight: 800,
-              letterSpacing: "0.08em",
-              textTransform: "uppercase",
-              color: PALETTE.coral,
-              backgroundColor: PALETTE.coralSoft,
-              padding: "8px 22px",
-              borderRadius: 999,
-            }}
-          >
-            {beat.tag}
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <div
+              style={{
+                fontFamily: FONTS.mono,
+                fontSize: 28,
+                fontWeight: 800,
+                letterSpacing: "0.08em",
+                textTransform: "uppercase",
+                color: PALETTE.coral,
+                backgroundColor: PALETTE.coralSoft,
+                padding: "8px 22px",
+                borderRadius: 999,
+              }}
+            >
+              {beat.tag}
+            </div>
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 28 }}>
+              {[0, 1, 2, 3, 4].map((barIdx) => {
+                const h = 8 + Math.round(18 * Math.abs(Math.sin(frame * 0.36 + barIdx * 1.15)));
+                return (
+                  <div
+                    key={barIdx}
+                    style={{
+                      width: 5,
+                      height: h,
+                      borderRadius: 3,
+                      backgroundColor: PALETTE.coral,
+                      opacity: 0.85,
+                    }}
+                  />
+                );
+              })}
+            </div>
           </div>
 
           <div
@@ -327,6 +394,7 @@ const VisualScene: React.FC<{
 
         <div
           style={{
+            position: "relative",
             width: "100%",
             flex: 1,
             display: "flex",
@@ -340,20 +408,25 @@ const VisualScene: React.FC<{
             boxShadow: isCreamBg
               ? "0 18px 48px rgba(18, 18, 20, 0.10)"
               : "0 20px 54px rgba(0, 0, 0, 0.42)",
+            transform: `scale(${(cardScale * interpolate(frame, [0, Math.max(1, durationInFrames)], [1.0, 1.025], { extrapolateRight: "clamp" })).toFixed(4)})`,
             border: isCreamBg ? `2px solid ${PALETTE.creamMuted}` : "none",
           }}
         >
+          <StickerBadge kind={beat.sticker} />
           {renderCardContent(beat.component, beat.data)}
-          {isFinalBeat ? (
+          {isFinalBeat || beat.beat === "cta" ? (
             <div
               style={{
-                marginTop: 22,
-                paddingTop: 14,
+                marginTop: 18,
+                padding: "10px 14px",
+                borderRadius: 12,
+                backgroundColor: "rgba(24, 24, 27, 0.06)",
                 borderTop: `2px solid ${PALETTE.creamMuted}`,
                 fontFamily: FONTS.sans,
-                fontSize: 30,
+                fontSize: 25,
                 fontWeight: 700,
                 color: PALETTE.mutedText,
+                textAlign: "center",
               }}
             >
               {beat.disclaimer ?? "Educational only, not investment advice"}
@@ -858,7 +931,10 @@ export const SyncedReel: React.FC<SyncedReelProps> = ({
   audioSrc,
   beats,
   captionLanguage = "en",
+  captionStyle = "classic-pill",
   headlineLanguage = "en",
+  aspectRatio = "9:16",
+  cardScale = 1.0,
   showCornerAvatar = true,
   cornerAvatarPosition = "top-left",
   showSafeAreaGuide = false,
@@ -977,6 +1053,7 @@ export const SyncedReel: React.FC<SyncedReelProps> = ({
                 transitionIn={transType}
                 isLastInRun={isLastInSameMode}
                 isFinalBeat={isFinalBeat}
+                cardScale={cardScale}
               />
             )}
           </Sequence>
@@ -1018,7 +1095,12 @@ export const SyncedReel: React.FC<SyncedReelProps> = ({
       />
 
       {!isPhotoScene && framesIntoVisualRun >= PUSH_FRAMES ? (
-        <Captions cues={visualCaptions} theme="dark" language={captionLanguage} />
+        <Captions
+          cues={visualCaptions}
+          theme="dark"
+          language={captionLanguage}
+          captionStyle={captionStyle}
+        />
       ) : null}
 
       <SafeAreaGuide visible={showSafeAreaGuide} />
@@ -1082,7 +1164,8 @@ const VisualSceneSequence: React.FC<{
   transitionIn: TransitionType | null;
   isLastInRun: boolean;
   isFinalBeat: boolean;
-}> = ({ beat, runIndex, hasTopLeftAvatar, headlineLanguage, transitionIn, isLastInRun, isFinalBeat }) => {
+  cardScale?: number;
+}> = ({ beat, runIndex, hasTopLeftAvatar, headlineLanguage, transitionIn, isLastInRun, isFinalBeat, cardScale }) => {
   const containerStyle = useContainerTransition(transitionIn);
   return (
     <AbsoluteFill style={containerStyle}>
@@ -1094,6 +1177,7 @@ const VisualSceneSequence: React.FC<{
         transitionIn={transitionIn}
         isLastInRun={isLastInRun}
         isFinalBeat={isFinalBeat}
+        cardScale={cardScale}
       />
     </AbsoluteFill>
   );

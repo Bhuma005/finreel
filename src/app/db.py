@@ -41,6 +41,16 @@ class JobDatabase:
                     id TEXT PRIMARY KEY,
                     idea TEXT NOT NULL,
                     mode TEXT NOT NULL DEFAULT 'auto',
+                    plan_only INTEGER NOT NULL DEFAULT 0,
+                    caption_style TEXT NOT NULL DEFAULT 'classic-pill',
+                    background_choice TEXT NOT NULL DEFAULT 'auto',
+                    music_choice TEXT NOT NULL DEFAULT 'auto',
+                    caption_language TEXT NOT NULL DEFAULT 'en',
+                    headline_language TEXT NOT NULL DEFAULT 'en',
+                    voice_speed REAL NOT NULL DEFAULT 1.0,
+                    aspect_ratio TEXT NOT NULL DEFAULT '9:16',
+                    avatar_pos TEXT NOT NULL DEFAULT 'top-left',
+                    card_scale REAL NOT NULL DEFAULT 1.0,
                     photo_path TEXT NOT NULL,
                     status TEXT NOT NULL,
                     last_completed_stage TEXT NOT NULL DEFAULT '',
@@ -56,6 +66,26 @@ class JobDatabase:
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(jobs)").fetchall()}
             if "mode" not in cols:
                 conn.execute("ALTER TABLE jobs ADD COLUMN mode TEXT NOT NULL DEFAULT 'auto'")
+            if "plan_only" not in cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN plan_only INTEGER NOT NULL DEFAULT 0")
+            if "caption_style" not in cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN caption_style TEXT NOT NULL DEFAULT 'classic-pill'")
+            if "background_choice" not in cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN background_choice TEXT NOT NULL DEFAULT 'auto'")
+            if "music_choice" not in cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN music_choice TEXT NOT NULL DEFAULT 'auto'")
+            if "caption_language" not in cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN caption_language TEXT NOT NULL DEFAULT 'en'")
+            if "headline_language" not in cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN headline_language TEXT NOT NULL DEFAULT 'en'")
+            if "voice_speed" not in cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN voice_speed REAL NOT NULL DEFAULT 1.0")
+            if "aspect_ratio" not in cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN aspect_ratio TEXT NOT NULL DEFAULT '9:16'")
+            if "avatar_pos" not in cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN avatar_pos TEXT NOT NULL DEFAULT 'top-left'")
+            if "card_scale" not in cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN card_scale REAL NOT NULL DEFAULT 1.0")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS settings (
@@ -70,6 +100,15 @@ class JobDatabase:
             conn.execute(
                 "INSERT OR IGNORE INTO settings (key, value) VALUES ('music_dir', 'music')"
             )
+            conn.execute(
+                "INSERT OR IGNORE INTO settings (key, value) VALUES ('channel_name', '@FinReelTelugu')"
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO settings (key, value) VALUES ('default_photo_path', '')"
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO settings (key, value) VALUES ('disclaimer_text', 'Educational only, not investment advice')"
+            )
             conn.commit()
 
     def create_job(
@@ -79,19 +118,38 @@ class JobDatabase:
         outputs_root: Path | str = "outputs/jobs",
         job_id: str | None = None,
         mode: str = "auto",
+        plan_only: bool = False,
+        caption_style: str = "classic-pill",
+        background_choice: str = "auto",
+        music_choice: str = "auto",
+        caption_language: str = "en",
+        headline_language: str = "en",
+        voice_speed: float = 1.0,
+        aspect_ratio: str = "9:16",
+        avatar_pos: str = "top-left",
+        card_scale: float = 1.0,
     ) -> dict[str, Any]:
         jid = job_id or f"job_{uuid.uuid4().hex[:8]}"
         job_dir = Path(outputs_root) / jid
         job_dir.mkdir(parents=True, exist_ok=True)
         now = _now_iso()
         clean_mode = mode if mode in ("auto", "math", "story") else "auto"
+        clean_cap = caption_style or "classic-pill"
+        clean_bg = (background_choice or "auto").strip()
+        clean_mus = (music_choice or "auto").strip()
+        clean_cl = "te" if caption_language == "te" else "en"
+        clean_hl = "te" if headline_language == "te" else "en"
+        clean_spd = max(0.85, min(1.3, float(voice_speed or 1.0)))
+        clean_ar = aspect_ratio if aspect_ratio in ("9:16", "16:9", "1:1") else "9:16"
+        clean_av = avatar_pos if avatar_pos in ("top-left", "top-right", "none") else "top-left"
+        clean_cs = max(0.85, min(1.12, float(card_scale or 1.0)))
         with self._lock, self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO jobs (id, idea, mode, photo_path, status, last_completed_stage, error, job_dir, video_path, metadata_path, created_at, updated_at)
-                VALUES (?, ?, ?, ?, 'queued', '', '', ?, '', '', ?, ?)
+                INSERT INTO jobs (id, idea, mode, plan_only, caption_style, background_choice, music_choice, caption_language, headline_language, voice_speed, aspect_ratio, avatar_pos, card_scale, photo_path, status, last_completed_stage, error, job_dir, video_path, metadata_path, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', '', '', ?, '', '', ?, ?)
                 """,
-                (jid, idea.strip(), clean_mode, str(photo_path), str(job_dir), now, now),
+                (jid, idea.strip(), clean_mode, 1 if plan_only else 0, clean_cap, clean_bg, clean_mus, clean_cl, clean_hl, clean_spd, clean_ar, clean_av, clean_cs, str(photo_path), str(job_dir), now, now),
             )
             conn.commit()
         return self.get_job(jid)  # type: ignore[return-value]
@@ -116,6 +174,12 @@ class JobDatabase:
             "video_path",
             "metadata_path",
             "photo_path",
+            "plan_only",
+            "caption_style",
+            "background_choice",
+            "aspect_ratio",
+            "avatar_pos",
+            "card_scale",
         }
         clean = {k: v for k, v in fields.items() if k in allowed}
         clean["updated_at"] = _now_iso()
@@ -170,7 +234,7 @@ class JobDatabase:
         return {str(r["key"]): str(r["value"]) for r in rows}
 
     def update_settings(self, updates: dict[str, str]) -> dict[str, str]:
-        allowed = {"voice_ref_dir", "music_dir"}
+        allowed = {"voice_ref_dir", "music_dir", "channel_name", "default_photo_path", "disclaimer_text"}
         with self._lock, self._connect() as conn:
             for k, v in updates.items():
                 if k in allowed:

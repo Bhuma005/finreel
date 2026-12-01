@@ -2,6 +2,14 @@ import React from "react";
 import { interpolate, useCurrentFrame } from "remotion";
 import { CANVAS, FONTS, PALETTE, SAFE_AREA } from "../tokens";
 
+export type CaptionStyleId =
+  | "classic-pill"
+  | "karaoke-box"
+  | "bold-stroke"
+  | "neon-glow"
+  | "minimal-editorial"
+  | "yellow-bar";
+
 export interface CaptionCue {
   text: string;
   startFrame: number;
@@ -12,12 +20,14 @@ export interface CaptionsProps {
   cues: CaptionCue[];
   theme: "dark" | "light";
   language?: "en" | "te";
+  captionStyle?: CaptionStyleId;
 }
 
 export const Captions: React.FC<CaptionsProps> = ({
   cues,
   theme,
   language = "en",
+  captionStyle = "classic-pill",
 }) => {
   const frame = useCurrentFrame();
   const active = cues.find((c) => frame >= c.startFrame && frame < c.endFrame);
@@ -34,7 +44,6 @@ export const Captions: React.FC<CaptionsProps> = ({
     extrapolateRight: "clamp",
   });
 
-  // Word-by-word progressive highlight synced evenly across the beat
   const words = active.text.split(/\s+/).filter(Boolean);
   const activeWordIdx = Math.min(
     words.length - 1,
@@ -43,6 +52,36 @@ export const Captions: React.FC<CaptionsProps> = ({
 
   const isLightScene = theme === "light";
   const maxWidth = CANVAS.width - SAFE_AREA.horizontal - 170;
+
+  let containerBg = isLightScene ? "rgba(18, 18, 20, 0.08)" : "rgba(18, 18, 20, 0.80)";
+  let baseColor: string = isLightScene ? PALETTE.nearBlack : PALETTE.white;
+  let textShadow = "none";
+  let border = "none";
+  let padding = "14px 28px";
+  let fontSize = 40;
+  let fontFamily: string = language === "te" ? FONTS.telugu : FONTS.sans;
+
+  if (captionStyle === "bold-stroke") {
+    containerBg = "transparent";
+    baseColor = "#FFFFFF";
+    textShadow =
+      "-3px -3px 0 #0B0D12, 3px -3px 0 #0B0D12, -3px 3px 0 #0B0D12, 3px 3px 0 #0B0D12, 0 6px 16px rgba(0,0,0,0.85)";
+    fontSize = 46;
+  } else if (captionStyle === "neon-glow") {
+    containerBg = "rgba(10, 12, 22, 0.86)";
+    baseColor = "#E2E8F0";
+    border = "2px solid rgba(56, 189, 248, 0.6)";
+    textShadow = "0 0 12px rgba(56, 189, 248, 0.45)";
+  } else if (captionStyle === "minimal-editorial") {
+    containerBg = isLightScene ? "rgba(255, 255, 255, 0.78)" : "rgba(20, 22, 28, 0.65)";
+    border = isLightScene ? "1px solid rgba(18,18,20,0.12)" : "1px solid rgba(255,255,255,0.14)";
+    fontFamily = language === "te" ? FONTS.telugu : FONTS.serif;
+    fontSize = 42;
+  } else if (captionStyle === "yellow-bar") {
+    containerBg = "#09090B";
+    baseColor = "#FACC15";
+    border = "2px solid #FACC15";
+  }
 
   return (
     <div
@@ -60,17 +99,17 @@ export const Captions: React.FC<CaptionsProps> = ({
       <div
         style={{
           maxWidth,
-          padding: "14px 28px",
+          padding,
           borderRadius: 18,
-          backgroundColor: isLightScene
-            ? "rgba(18, 18, 20, 0.08)"
-            : "rgba(18, 18, 20, 0.80)",
-          backdropFilter: "blur(8px)",
-          color: isLightScene ? PALETTE.nearBlack : PALETTE.white,
-          fontFamily: language === "te" ? FONTS.telugu : FONTS.sans,
-          fontSize: 40,
+          backgroundColor: containerBg,
+          border,
+          backdropFilter: containerBg === "transparent" ? undefined : "blur(8px)",
+          color: baseColor,
+          textShadow,
+          fontFamily,
+          fontSize,
           fontWeight: 800,
-          lineHeight: 1.22,
+          lineHeight: 1.25,
           textAlign: "center",
           letterSpacing: "-0.01em",
           opacity,
@@ -80,11 +119,32 @@ export const Captions: React.FC<CaptionsProps> = ({
       >
         {words.map((w, idx) => {
           const isHighlighted = idx === activeWordIdx;
+          let wordColor: string = baseColor;
+          let wordBg = "transparent";
+          let wordPad = "0";
+          let wordRadius = 0;
+
+          if (captionStyle === "karaoke-box") {
+            wordColor = isHighlighted ? "#FFFFFF" : baseColor;
+            wordBg = isHighlighted ? PALETTE.coral : "transparent";
+            wordPad = isHighlighted ? "2px 10px" : "0";
+            wordRadius = 10;
+          } else if (captionStyle === "neon-glow") {
+            wordColor = isHighlighted ? "#38BDF8" : baseColor;
+          } else if (captionStyle === "yellow-bar") {
+            wordColor = isHighlighted ? "#FFFFFF" : "#FACC15";
+          } else if (isHighlighted) {
+            wordColor = "#FCD34D";
+          }
+
           return (
             <React.Fragment key={`${idx}-${w}`}>
               <span
                 style={{
-                  color: isHighlighted ? "#FCD34D" : isLightScene ? PALETTE.nearBlack : PALETTE.white,
+                  color: wordColor,
+                  backgroundColor: wordBg,
+                  padding: wordPad,
+                  borderRadius: wordRadius,
                   transition: "color 80ms linear",
                 }}
               >
