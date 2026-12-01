@@ -1,0 +1,343 @@
+"""Phase 5 tests: 3-job sequential queue order, kill mid-job & resume from cache, photo/LLM safety, disk cleanup."""
+
+from __future__ import annotations
+
+import io
+import sys
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+from fastapi.testclient import TestClient
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from src.app.db import JobDatabase
+from src.app.server import create_app
+from src.app.worker import JobWorker
+
+
+def _sharp_photo_bytes(w: int = 600, h: int = 600) -> bytes:
+    rng = np.random.default_rng(7)
+    arr = rng.integers(0, 255, size=(h, w, 3), dtype=np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(arr).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _blurry_photo_bytes(w: int = 600, h: int = 600) -> bytes:
+    arr = np.full((h, w, 3), 128, dtype=np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(arr).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_three_jobs_run_sequentially_in_order(tmp_path: Path) -> None:
+    db = JobDatabase(tmp_path / "jobs.db")
+    out_root = tmp_path / "outputs" / "jobs"
+    execution_order: list[tuple[str, str]] = []
+    active_lock = threading.Lock()
+    concurrent = 0
+    max_concurrent = 0
+
+    def runner(stage: str, job: dict, _settings: dict) -> dict[str, str] | None:
+        nonlocal concurrent, max_concurrent
+        with active_lock:
+            concurrent += 1
+            max_concurrent = max(max_concurrent, concurrent)
+        try:
+            time.sleep(0.01)
+            execution_order.append((job["id"], stage))
+            jdir = Path(job["job_dir"])
+            if stage == "script":
+                (jdir / "script.json").write_text("{}", encoding="utf-8")
+            elif stage == "voice":
+                (jdir / "voice_mix.wav").write_bytes(b"wav")
+                (jdir / "sync.json").write_text("{}", encoding="utf-8")
+            elif stage == "cutout":
+                (jdir / "cutout.png").write_bytes(b"png")
+            elif stage == "render":
+                (jdir / "video.mp4").write_bytes(b"mp4")
+                (jdir / "metadata.txt").write_text("meta", encoding="utf-8")
+        finally:
+            with active_lock:
+                concurrent -= 1
+        return None
+
+    for jid in ("j1", "j2", "j3"):
+        db.create_job(f"Idea {jid}", "photo.png", outputs_root=out_root, job_id=jid)
+
+    worker = JobWorker(db, stage_runner=runner, poll_interval_s=0.02)
+    worker.start()
+    try:
+        deadline = time.time() + 5.0
+        while time.time() < deadline:
+            jobs = {j["id"]: j["status"] for j in db.list_jobs()}
+            if all(jobs[k] == "done" for k in ("j1", "j2", "j3")):
+                break
+            time.sleep(0.02)
+    finally:
+        worker.stop()
+
+    assert max_concurrent == 1
+    assert execution_order == [
+        ("j1", "script"), ("j1", "voice"), ("j1", "cutout"), ("j1", "render"),
+        ("j2", "script"), ("j2", "voice"), ("j2", "cutout"), ("j2", "render"),
+        ("j3", "script"), ("j3", "voice"), ("j3", "cutout"), ("j3", "render"),
+    ]
+
+
+def test_kill_mid_job_resumes_from_cache(tmp_path: Path) -> None:
+    db_path = tmp_path / "jobs.db"
+    out_root = tmp_path / "outputs" / "jobs"
+    db1 = JobDatabase(db_path)
+    job = db1.create_job("Resume test", "photo.png", outputs_root=out_root, job_id="j_resume")
+    jdir = Path(job["job_dir"])
+
+    # Simulate app killed mid-job after 'script' and 'voice' completed and cached
+    (jdir / "script.json").write_text("{}", encoding="utf-8")
+    (jdir / "voice_mix.wav").write_bytes(b"wav")
+    (jdir / "sync.json").write_text("{}", encoding="utf-8")
+    db1.update_job("j_resume", status="cutout", last_completed_stage="voice")
+
+    # Restart app with fresh DB & worker
+    db2 = JobDatabase(db_path)
+    ran_stages: list[str] = []
+
+    def runner(stage: str, j: dict, _settings: dict) -> dict[str, str] | None:
+        ran_stages.append(stage)
+        if stage == "cutout":
+            (Path(j["job_dir"]) / "cutout.png").write_bytes(b"png")
+        elif stage == "render":
+            (Path(j["job_dir"]) / "video.mp4").write_bytes(b"mp4")
+            (Path(j["job_dir"]) / "metadata.txt").write_text("meta", encoding="utf-8")
+        return None
+
+    worker2 = JobWorker(db2, stage_runner=runner, poll_interval_s=0.02)
+    assert worker2.process_one_job() is True
+    final_job = db2.get_job("j_resume")
+    assert final_job is not None
+    assert final_job["status"] == "done"
+    assert ran_stages == ["cutout", "render"]
+
+
+def test_api_photo_validation_llm_limit_settings_disk_and_cleanup(tmp_path: Path) -> None:
+    def failing_then_ok_runner(stage: str, j: dict, _settings: dict) -> dict[str, str] | None:
+        flag = Path(j["job_dir"]) / "failed_once"
+        if stage == "script" and not flag.exists():
+            flag.write_text("1", encoding="utf-8")
+            raise RuntimeError("429 ResourceExhausted: quota exceeded")
+        jdir = Path(j["job_dir"])
+        if stage == "script":
+            (jdir / "script.json").write_text("{}", encoding="utf-8")
+        elif stage == "voice":
+            (jdir / "voice_mix.wav").write_bytes(b"wav")
+            (jdir / "sync.json").write_text("{}", encoding="utf-8")
+        elif stage == "cutout":
+            (jdir / "cutout.png").write_bytes(b"png")
+        elif stage == "render":
+            (jdir / "video.mp4").write_bytes(b"mp4-video-bytes")
+            (jdir / "metadata.txt").write_text("Title: Test\n", encoding="utf-8")
+        return None
+
+    app = create_app(
+        db_path=tmp_path / "app.db",
+        outputs_root=tmp_path / "outputs" / "jobs",
+        stage_runner=failing_then_ok_runner,
+        start_worker=False,
+    )
+    client = TestClient(app)
+
+    # Reject small photo
+    r_small = client.post(
+        "/api/jobs",
+        data={"idea": "SIP vs RD"},
+        files={"photo": ("small.png", _sharp_photo_bytes(200, 200), "image/png")},
+    )
+    assert r_small.status_code == 400
+    assert "too small" in r_small.json()["detail"].lower()
+
+    # Reject blurry photo
+    r_blur = client.post(
+        "/api/jobs",
+        data={"idea": "SIP vs RD"},
+        files={"photo": ("blur.png", _blurry_photo_bytes(600, 600), "image/png")},
+    )
+    assert r_blur.status_code == 400
+    assert "blurry" in r_blur.json()["detail"].lower()
+
+    # Accept sharp photo -> hits 429 friendly message -> retry succeeds
+    r_ok = client.post(
+        "/api/jobs",
+        data={"idea": "SIP vs RD"},
+        files={"photo": ("sharp.png", _sharp_photo_bytes(600, 600), "image/png")},
+    )
+    assert r_ok.status_code == 200
+    jid = r_ok.json()["job"]["id"]
+
+    app.state.worker.process_one_job()
+    j_fail = client.get("/api/jobs").json()["jobs"][0]
+    assert j_fail["status"] == "failed"
+    assert "rate/quota limit" in j_fail["error"].lower()
+
+    client.post(f"/api/jobs/{jid}/retry")
+    app.state.worker.process_one_job()
+    j_done = client.get("/api/jobs").json()["jobs"][0]
+    assert j_done["status"] == "done"
+
+    assert client.get(f"/api/jobs/{jid}/video?download=1").content == b"mp4-video-bytes"
+    assert client.get(f"/api/jobs/{jid}/metadata").text.strip() == "Title: Test"
+    assert client.get(f"/api/jobs/{jid}/script").status_code == 200
+
+    # Settings + disk + delete
+    client.post("/api/settings", json={"voice_ref_dir": "my_voice", "music_dir": "my_music"})
+    assert client.get("/api/settings").json() == {"voice_ref_dir": "my_voice", "music_dir": "my_music"}
+    assert client.get("/api/disk").json()["job_render_count"] == 1
+    assert client.delete(f"/api/jobs/{jid}").json()["deleted"] is True
+
+
+def test_storyboard_to_sentence_specs_mapping() -> None:
+    from src.app.worker import storyboard_to_sentence_specs
+    from src.script.schema import Metadata, Scene, Storyboard
+    from src.script.variety import pick_variety_style
+
+    beat_seq = ("hook", "problem", "concept", "example", "cta")
+    scenes = [
+        Scene(
+            id=f"s0{i}",
+            beat=beat_seq[i - 1],
+            english_text=f"English {i}",
+            telugu_text=f"తెలుగు {i}",
+            voice_text=f"తెలుగు {i}",
+            english_caption=f"Cap {i}",
+            component="BigNumber",
+            component_data={"value": str(i), "label": "L"},
+            seconds=None,
+        )
+        for i in range(1, 6)
+    ]
+    sb = Storyboard(
+        idea="Test idea",
+        title="Test",
+        hook_options=["Hook 1"],
+        beats=[s.beat for s in scenes],
+        scenes=scenes,
+        calculations=[],
+        assumptions=[],
+        style=pick_variety_style(1),
+        metadata=Metadata(
+            title="Test Reel",
+            description="Test description. Educational only, not investment advice.",
+            hashtags=["#finreel", "#sip", "#rd", "#telugu", "#finance"],
+        ),
+    )
+    specs = storyboard_to_sentence_specs(sb)
+    assert len(specs) == 5
+    assert specs[0].scene_mode == "photo"
+    assert all(sp.scene_mode == "visual" for sp in specs[1:])
+    assert specs[0].caption == "Cap 1"
+    assert specs[0].data["value"] == 1
+
+    from src.app.worker import _build_story_split_variants
+    v = _build_story_split_variants("He bought a luxury car, gadgets, and threw parties.", "Spent it", "problem")
+    themes = [item[1].get("theme") for item in v if item[0] == "StoryVisualCard"]
+    assert set(themes) == {"car", "gadgets", "party"}
+
+
+def test_normalize_card_for_remotion_handles_llm_shapes() -> None:
+    from src.app.worker import _normalize_card_for_remotion
+
+    calcs = [{"future_value": 299744, "future_value_formatted": "₹2,99,744"}]
+    c1, d1 = _normalize_card_for_remotion("FullScreenCard", {"text": "Save first!"}, "problem", "Fix habits", "English", calcs)
+    assert c1 == "TermCard" and d1["meaning"] == "Save first!"
+
+    c2, d2 = _normalize_card_for_remotion("BigNumber", {"value": "₹10"}, "hook", "Daily", "Start small", calcs)
+    assert c2 == "BigNumber" and d2["value"] == 10 and d2["prefix"] == "₹"
+
+    c3, d3 = _normalize_card_for_remotion("BarChart", {"labels": ["In", "Out"], "values": [72000, "{{RESULT_0}}"]}, "concept", "Growth", "Compounding", calcs)
+    assert c3 == "BarChart" and d3["items"][1]["value"] == 299744.0
+
+    c4, d4 = _normalize_card_for_remotion("Timeline", {"steps": ["Year 1", "Year 20"]}, "example", "Time", "Stay consistent", calcs)
+    assert c4 == "Timeline" and d4["steps"][0] == {"marker": "Step 1", "text": "Year 1"}
+
+    c5, d5 = _normalize_card_for_remotion(
+        "Comparison",
+        {"leftTitle": "Windfall", "leftValue": "₹10L", "rightTitle": "Habit", "rightValue": "Wealth"},
+        "example",
+        "Habit wins",
+        "English",
+        calcs,
+    )
+    assert c5 == "Comparison" and d5["left"]["title"] == "Windfall" and d5["right"]["winner"] is True
+
+    from src.app.safety import format_friendly_error
+    remotion_err = RuntimeError("at Gk (http://localhost:3000/bundle.js:35357:429) TypeError")
+    assert "rate/quota limit" not in format_friendly_error(remotion_err).lower()
+
+
+def test_detect_prompt_mode_and_story_generation() -> None:
+    import json
+    from src.script.generator import detect_prompt_mode, generate_reel_storyboard
+    from src.script.llm import LLMAdapter, LLMResponse
+
+    assert detect_prompt_mode("Story Idea: A young man wins ₹10 lakh in a lottery. Moral: save first.") == "story"
+    assert detect_prompt_mode("₹5,000/mo SIP vs Bank RD at 12% vs 6.5% for 10 years") == "math"
+
+    class FakeStoryLLM(LLMAdapter):
+        provider_name = "fake"
+
+        def complete_json(self, system_prompt: str, user_prompt: str, temperature: float = 0.4) -> LLMResponse:
+            if "storyteller" in system_prompt.lower():
+                payload = {
+                    "title": "The Tea Seller Lesson",
+                    "hook_options": ["He lost ₹10 lakh in one year!"],
+                    "beats": ["hook", "problem", "concept", "example", "cta"],
+                    "scenes": [
+                        {"id": "s1", "beat": "hook", "english_text": "A young man won ten lakh rupees in a lottery and spent it fast.", "english_caption": "Won ten lakh", "component": "BigNumber", "component_data": {"value": 10, "prefix": "₹", "label": "Lakhs Won"}},
+                        {"id": "s2", "beat": "problem", "english_text": "He bought a luxury car, expensive gadgets, and threw big parties every week.", "english_caption": "Spent it all", "component": "Checklist", "component_data": {"items": ["Luxury car", "Gadgets", "Parties"]}},
+                        {"id": "s3", "beat": "concept", "english_text": "Within one year all his money disappeared and he struggled for basic needs.", "english_caption": "Broke in 1 year", "component": "FullScreenCard", "component_data": {"text": "Spending fast drains wealth."}},
+                        {"id": "s4", "beat": "example", "english_text": "A poor tea seller showed him how small daily savings build real wealth.", "english_caption": "Small daily savings", "component": "Timeline", "component_data": {"steps": [{"marker": "Day 1", "text": "Save small"}, {"marker": "Year 5", "text": "Steady wealth"}]}},
+                        {"id": "s5", "beat": "cta", "english_text": "Earning money makes you rich, but managing money keeps you wealthy forever.", "english_caption": "Manage your money", "component": "FullScreenCard", "component_data": {"text": "Managing money keeps you wealthy."}},
+                    ],
+                    "assumptions": [],
+                    "metadata": {
+                        "title": "The Tea Seller Lesson",
+                        "description": "A story on managing money. Educational only, not investment advice.",
+                        "hashtags": ["#Story", "#Finance", "#Telugu", "#Wealth", "#FinReel"],
+                    },
+                }
+                return LLMResponse(
+                    text=json.dumps(payload),
+                    model="fake",
+                    prompt_tokens=10,
+                    completion_tokens=20,
+                    total_tokens=30,
+                    wall_seconds=0.1,
+                    provider="fake",
+                )
+            # Telugu Step B
+            te_scenes = [
+                {"id": f"s{i}", "telugu_text": "తెలుగు కథ", "voice_text": "తెలుగు కథ"}
+                for i in range(1, 6)
+            ]
+            return LLMResponse(
+                text=json.dumps({"scenes": te_scenes}),
+                model="fake",
+                prompt_tokens=10,
+                completion_tokens=20,
+                total_tokens=30,
+                wall_seconds=0.1,
+                provider="fake",
+            )
+
+    sb, _ = generate_reel_storyboard(
+        "Story Idea: A young man wins ₹10 lakh in a lottery and meets a tea seller. Moral: manage money.",
+        adapter=FakeStoryLLM(),
+        mode="auto",
+    )
+    assert sb.calculations == []
+    assert len(sb.scenes) == 5
+    assert "lottery" in sb.scenes[0].english_text.lower()
+

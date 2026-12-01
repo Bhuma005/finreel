@@ -168,3 +168,48 @@ def validate_storyboard_all(storyboard: Storyboard) -> None:
     for scene in storyboard.scenes:
         validate_telugu_text(scene.telugu_text, field_name=f"{scene.id}.telugu_text")
         validate_voice_text(scene.voice_text)
+
+
+UNSUPPORTED_CLAIMS = (
+    "most people choose",
+    "most choose",
+    "everyone knows",
+    "always wins",
+    "guaranteed higher",
+)
+
+
+def validate_no_unsupported_claims(text: str) -> None:
+    """Reject unsupported generalizations unless sourced."""
+    low = text.lower()
+    for phrase in UNSUPPORTED_CLAIMS:
+        if phrase in low:
+            raise ValueError(f"Unsupported claim '{phrase}' found; remove or state a neutral observation.")
+
+
+def validate_fd_rd_consistency(text: str, monthly_deposit: bool = True) -> None:
+    """Ensure monthly bank deposits are labeled RD (Recurring Deposit), never FD (lump sum)."""
+    low = text.lower()
+    if monthly_deposit and re.search(r"\bmonthly\b[^.]{0,40}\bfd\b", low):
+        raise ValueError("Inconsistent label: a monthly bank deposit is an RD, not an FD (lump sum).")
+    if "rd 6.5%" in low and "fd 6.5%" in low:
+        raise ValueError("Inconsistent label: mixed 'RD 6.5%' and 'FD 6.5%' in the same comparison.")
+
+
+def validate_beat_visual_numbers(
+    spoken_or_captioned_text: str,
+    visual_data: dict[str, Any],
+    allowed_numbers: set[float],
+) -> None:
+    """Every number in visual_data must be authorized by finance.py and reflected in the beat's text/caption."""
+    vis_json = str(visual_data)
+    vis_nums = _extract_numeric_tokens(vis_json)
+    text_nums = _extract_numeric_tokens(spoken_or_captioned_text)
+    for num in vis_nums:
+        if not any(abs(num - a) <= 1.01 for a in allowed_numbers):
+            raise ValueError(f"Unauthorized visual number '{num:g}' not in finance.py.")
+        # Require major numbers (>= 100) to also appear in spoken/captioned text for this beat
+        if num >= 100 and not any(abs(num - t) <= 1.01 or abs(num / 100_000 - t) <= 0.15 for t in text_nums):
+            raise ValueError(
+                f"Narration-visual mismatch: visual shows '{num:g}' but sentence/caption does not mention it."
+            )

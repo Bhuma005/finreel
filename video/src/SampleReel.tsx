@@ -31,6 +31,8 @@ export type SampleReelProps = {
   captions: CaptionCue[];
   captionLanguage?: "en" | "te";
   showSafeAreaGuide?: boolean;
+  audioVolume?: number;
+  durationInFramesOverride?: number;
 };
 
 export const SampleReel: React.FC<SampleReelProps> = ({
@@ -52,24 +54,27 @@ export const SampleReel: React.FC<SampleReelProps> = ({
   captions,
   captionLanguage = "en",
   showSafeAreaGuide = false,
+  audioVolume = 1.0,
 }) => {
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
 
-  const isFullScreen = frame >= 120 && frame < 225;
+  const layout1End = Math.round(durationInFrames * 0.40);
+  const layout2End = Math.round(durationInFrames * 0.75);
+  const isFullScreen = frame >= layout1End && frame < layout2End;
 
   return (
     <AbsoluteFill>
-      <Audio src={staticFile(audioSrc)} volume={0.35} />
+      <Audio src={staticFile(audioSrc)} volume={audioVolume} />
 
-      {/* Layout 1 (0-4s): Photo + TopCard (BarChart -> BigNumber) */}
-      <Sequence from={0} durationInFrames={120}>
+      {/* Layout 1: Photo + TopCard (BarChart -> BigNumber) */}
+      <Sequence from={0} durationInFrames={layout1End}>
         <PhotoLayer
           backgroundSrc={staticFile(backgroundSrc)}
           cutoutSrc={staticFile(cutoutSrc)}
           seed={seed}
         />
-        <Sequence from={0} durationInFrames={65}>
+        <Sequence from={0} durationInFrames={Math.round(layout1End * 0.55)}>
           <TopCard header={hookHeader} tag={hookTag}>
             <BarChart
               items={bars}
@@ -77,7 +82,7 @@ export const SampleReel: React.FC<SampleReelProps> = ({
             />
           </TopCard>
         </Sequence>
-        <Sequence from={65} durationInFrames={55}>
+        <Sequence from={Math.round(layout1End * 0.55)} durationInFrames={layout1End - Math.round(layout1End * 0.55)}>
           <TopCard header={hookHeader} tag="10 YRS">
             <BigNumber
               value={bigNumberValue}
@@ -89,8 +94,8 @@ export const SampleReel: React.FC<SampleReelProps> = ({
         </Sequence>
       </Sequence>
 
-      {/* Layout 2 (4-7.5s): FullScreenCard cream scene */}
-      <Sequence from={120} durationInFrames={105}>
+      {/* Layout 2: FullScreenCard cream scene */}
+      <Sequence from={layout1End} durationInFrames={layout2End - layout1End}>
         <FullScreenCard
           eyebrow={fullScreenEyebrow}
           headline={fullScreenHeadline}
@@ -104,8 +109,8 @@ export const SampleReel: React.FC<SampleReelProps> = ({
         />
       </Sequence>
 
-      {/* Layout 3 (7.5-10s): Photo + CTA Card */}
-      <Sequence from={225} durationInFrames={75}>
+      {/* Layout 3: Photo + CTA Card */}
+      <Sequence from={layout2End} durationInFrames={durationInFrames - layout2End}>
         <PhotoLayer
           backgroundSrc={staticFile(backgroundSrc)}
           cutoutSrc={staticFile(cutoutSrc)}

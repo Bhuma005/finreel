@@ -1,7 +1,9 @@
 import "./fonts";
 import React from "react";
 import { Composition } from "remotion";
+import { CoverCard, type CoverCardProps } from "./components/CoverCard";
 import { SampleReel, type SampleReelProps } from "./SampleReel";
+import { SyncedReel, type SyncedReelProps } from "./SyncedReel";
 import { CANVAS } from "./tokens";
 
 export const DEFAULT_SAMPLE_PROPS: SampleReelProps = {
@@ -35,16 +37,73 @@ export const DEFAULT_SAMPLE_PROPS: SampleReelProps = {
   showSafeAreaGuide: false,
 };
 
+export const DEFAULT_SYNCED_PROPS: SyncedReelProps = {
+  cutoutSrc: "me_cutout.png",
+  audioSrc: "sample_voice.wav",
+  seed: 1,
+  durationInFrames: 1410,
+  beats: [
+    {
+      sentenceId: "s1",
+      beat: "hook",
+      startFrame: 0,
+      endFrame: 90,
+      caption: "₹5,000/mo: RD vs SIP?",
+      header: "SIP vs RD",
+      tag: "10 YRS",
+      component: "BigNumber",
+      data: { value: 5000, prefix: "₹", label: "Monthly investment for 10 years" },
+      photoMode: "full_zoom",
+    },
+  ],
+  captionLanguage: "en",
+};
+
+export const DEFAULT_COVER_PROPS: CoverCardProps = {
+  cutoutSrc: "me_cutout.png",
+  tag: "10 YRS",
+  bigNumber: "₹11.6L",
+  title: "Bank RD vs Equity SIP",
+  subtitle: "₹5,000/mo compared • Educational only",
+  channelName: "@FinReelTelugu",
+};
+
 export const RemotionRoot: React.FC = () => {
   return (
-    <Composition
-      id="SampleReel"
-      component={SampleReel}
-      durationInFrames={300}
-      fps={CANVAS.fps}
-      width={CANVAS.width}
-      height={CANVAS.height}
-      defaultProps={DEFAULT_SAMPLE_PROPS}
-    />
+    <>
+      <Composition
+        id="CoverCard"
+        component={CoverCard as any}
+        durationInFrames={1}
+        fps={CANVAS.fps}
+        width={CANVAS.width}
+        height={CANVAS.height}
+        defaultProps={DEFAULT_COVER_PROPS}
+      />
+      <Composition
+        id="SampleReel"
+        component={SampleReel}
+        durationInFrames={300}
+        fps={CANVAS.fps}
+        width={CANVAS.width}
+        height={CANVAS.height}
+        defaultProps={DEFAULT_SAMPLE_PROPS}
+        calculateMetadata={({ props }) => ({
+          durationInFrames: props.durationInFramesOverride ?? 300,
+        })}
+      />
+      <Composition
+        id="SyncedReel"
+        component={SyncedReel}
+        durationInFrames={1410}
+        fps={CANVAS.fps}
+        width={CANVAS.width}
+        height={CANVAS.height}
+        defaultProps={DEFAULT_SYNCED_PROPS}
+        calculateMetadata={({ props }) => ({
+          durationInFrames: props.durationInFrames ?? 1410,
+        })}
+      />
+    </>
   );
 };

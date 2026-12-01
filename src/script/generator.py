@@ -239,6 +239,233 @@ def _example_signature(calculations: list[CalculationRecord]) -> tuple:
     return tuple((c.calc_type, tuple(sorted(c.inputs.items()))) for c in calculations)
 
 
+SYSTEM_STORY_STORYBOARD = """You are a master Indian personal-finance storyteller writing a 45-50 second vertical reel.
+If the user gave a full story, PRESERVE their exact characters, plot, amounts, and moral faithfully.
+If the user gave a short story idea, craft a vivid, relatable story around it.
+Do NOT invent fake investment formulas or calculations. Focus on the story, emotions, and lesson.
+Return ONLY a valid JSON object matching this exact structure:
+{
+  "title": "Short punchy story title (max 70 chars)",
+  "hook_options": [
+    "Hook option 1 (<=12 words, intriguing story opening)",
+    "Hook option 2 (<=12 words, intriguing story opening)",
+    "Hook option 3 (<=12 words, intriguing story opening)"
+  ],
+  "beats": ["hook", "problem", "concept", "example", "cta"],
+  "scenes": [
+    {
+      "id": "s1",
+      "beat": "hook",
+      "english_text": "Spoken English narration for this story beat.",
+      "english_caption": "2-4 word caption",
+      "component": "FullScreenCard | Timeline | Checklist | Comparison | BigNumber",
+      "component_data": { ... }
+    }
+  ],
+  "assumptions": [],
+  "metadata": {
+    "title": "YouTube/Instagram title",
+    "description": "2-line summary ending with: Educational only, not investment advice.",
+    "hashtags": ["#PersonalFinance", "#MoneyMindset", "#TeluguFinance", "#WealthHabits", "#FinReel"]
+  }
+}
+Rules:
+- Exactly 5 scenes with beats: ["hook", "problem", "concept", "example", "cta"].
+- Total English words across all 5 scenes: 75-115 words (fits <= 50 seconds).
+- Use concrete component_data:
+  - FullScreenCard: {"text": "1-sentence story point"}
+  - Timeline: {"steps": [{"marker": "Day 1", "text": "..."}, {"marker": "Year 1", "text": "..."}]}
+  - Checklist: {"items": ["...", "..."]}
+  - Comparison: {"left": {"title": "...", "metric": "...", "note": "...", "winner": false}, "right": {"title": "...", "metric": "...", "note": "...", "winner": true}}
+  - BigNumber: {"value": 100, "prefix": "₹", "label": "..."}
+"""
+
+
+def detect_prompt_mode(idea: str) -> str:
+    """Analyze a user prompt and return 'story' for narrative/story ideas or 'math' for calculation reels."""
+    low = idea.lower()
+    story_cues = (
+        "story",
+        "moral",
+        "once ",
+        "asked a",
+        "young man",
+        "poor man",
+        "rich man",
+        "millionaire",
+        "lesson",
+        "[0–5",
+        "[0-5",
+        "hook]",
+        "powerful ending",
+        "tea seller",
+        "father",
+        "son",
+        "friend",
+    )
+    math_cues = ("sip", "fd", "rd", "emi", "cagr", "inflation", "p.a.", "interest rate", "%", "vs", "calculate")
+    story_hits = sum(1 for c in story_cues if c in low)
+    math_hits = sum(1 for c in math_cues if c in low)
+    if story_hits > 0 and math_hits == 0:
+        return "story"
+    if story_hits >= 2 and story_hits > math_hits:
+        return "story"
+    if len(idea) > 200 and math_hits == 0:
+        return "story"
+    return "math"
+
+
+def _run_telugu_step_b(
+    idea: str,
+    raw_scenes: list[dict[str, Any]],
+    adapter: LLMAdapter,
+) -> tuple[dict[str, dict[str, str]], float, int, int]:
+    """Translate Step A English scenes to conversational Telugu + voice_text with validation."""
+    te_feedback = ""
+    step_b_secs = 0.0
+    prompt_tok = 0
+    comp_tok = 0
+    telugu_by_id: dict[str, dict[str, str]] = {}
+
+    for te_attempt in range(1, 6):
+        telugu_input = json.dumps(
+            {
+                "idea": idea,
+                "feedback": te_feedback,
+                "scenes": [
+                    {"id": s["id"], "beat": s["beat"], "english_text": s["english_text"]}
+                    for s in raw_scenes
+                ],
+            },
+            ensure_ascii=False,
+        )
+        resp_b: LLMResponse = adapter.complete_json(SYSTEM_TELUGU_REWRITE, telugu_input, temperature=0.25)
+        step_b_secs += resp_b.wall_seconds
+        prompt_tok += resp_b.prompt_tokens
+        comp_tok += resp_b.completion_tokens
+
+        try:
+            telugu_data = json.loads(_strip_json_fences(resp_b.text))
+            telugu_by_id = {
+                item["id"]: {
+                    "telugu_text": _normalize_unicode_punctuation(item["telugu_text"]),
+                    "voice_text": _normalize_unicode_punctuation(item["voice_text"]),
+                }
+                for item in telugu_data.get("scenes", [])
+            }
+            for s in raw_scenes:
+                entry = telugu_by_id[s["id"]]
+                validate_telugu_text(entry["telugu_text"], field_name=f"{s['id']}.telugu_text")
+                validate_voice_text(entry["voice_text"])
+            break
+        except Exception as exc:
+            te_feedback = f"Fix this Telugu/voice_text error: {exc}"
+            if te_attempt == 5:
+                raise
+
+    return telugu_by_id, step_b_secs, prompt_tok, comp_tok
+
+
+def generate_story_storyboard(
+    idea: str,
+    adapter: LLMAdapter,
+    seed: int = 1,
+    max_attempts: int = 5,
+) -> tuple[Storyboard, GenerationStats]:
+    """Generate a story-driven Storyboard preserving the user's narrative (no forced math)."""
+    style = pick_variety_style(seed)
+    total_prompt_tok = 0
+    total_comp_tok = 0
+    step_a_secs = 0.0
+    attempts = 0
+    feedback = ""
+    raw_plan: dict[str, Any] = {}
+
+    for attempt in range(1, max_attempts + 1):
+        attempts = attempt
+        user_prompt = f"Story / Reel Input:\n{idea}\n"
+        if feedback:
+            user_prompt += f"\nFix these validation errors from the previous attempt:\n{feedback}"
+
+        resp_a: LLMResponse = adapter.complete_json(SYSTEM_STORY_STORYBOARD, user_prompt, temperature=0.45)
+        step_a_secs += resp_a.wall_seconds
+        total_prompt_tok += resp_a.prompt_tokens
+        total_comp_tok += resp_a.completion_tokens
+
+        try:
+            raw_plan = json.loads(_strip_json_fences(resp_a.text))
+            for s in raw_plan.get("scenes", []):
+                s["english_text"] = _normalize_unicode_punctuation(s.get("english_text", ""))
+                s["english_caption"] = _normalize_unicode_punctuation(s.get("english_caption", ""))
+            english_full = " ".join(s["english_text"] for s in raw_plan.get("scenes", []))
+            word_cnt = count_words(english_full)
+            if not (55 <= word_cnt <= 135):
+                raise ValueError(f"Story English word count {word_cnt} outside 55-135 words.")
+            if len(raw_plan.get("scenes", [])) != 5:
+                raise ValueError("Story mode requires exactly 5 scenes.")
+            break
+        except Exception as exc:
+            feedback = str(exc)
+            if attempt == max_attempts:
+                raise ValueError(f"Story Step A failed after {max_attempts} attempts: {feedback}") from exc
+
+    telugu_by_id, step_b_secs, pt_b, ct_b = _run_telugu_step_b(idea, raw_plan["scenes"], adapter)
+    total_prompt_tok += pt_b
+    total_comp_tok += ct_b
+
+    final_scenes = [
+        {
+            **s,
+            "telugu_text": telugu_by_id[s["id"]]["telugu_text"],
+            "voice_text": telugu_by_id[s["id"]]["voice_text"],
+            "seconds": None,
+        }
+        for s in raw_plan["scenes"]
+    ]
+    meta_dict = _ensure_disclaimer(dict(raw_plan.get("metadata", {})), fallback_title=raw_plan.get("title", idea[:60]))
+    storyboard = Storyboard(
+        idea=idea,
+        title=raw_plan["title"],
+        hook_options=raw_plan["hook_options"],
+        beats=raw_plan["beats"],
+        scenes=final_scenes,
+        calculations=[],
+        assumptions=raw_plan.get("assumptions", []),
+        style=style,
+        metadata=Metadata(**meta_dict),
+    )
+    validate_variety(storyboard)
+    stats = GenerationStats(
+        provider=getattr(adapter, "provider_name", "unknown"),
+        model="story",
+        attempts=attempts,
+        step_a_seconds=round(step_a_secs, 3),
+        step_b_seconds=round(step_b_secs, 3),
+        total_seconds=round(step_a_secs + step_b_secs, 3),
+        total_prompt_tokens=total_prompt_tok,
+        total_completion_tokens=total_comp_tok,
+        total_tokens=total_prompt_tok + total_comp_tok,
+        english_words=count_words(" ".join(s.english_text for s in storyboard.scenes)),
+        telugu_words=count_words(" ".join(s.telugu_text for s in storyboard.scenes)),
+    )
+    return storyboard, stats
+
+
+def generate_reel_storyboard(
+    idea: str,
+    adapter: LLMAdapter,
+    mode: str = "auto",
+    seed: int = 1,
+    max_attempts: int = 5,
+    avoid_examples: set[tuple] | None = None,
+) -> tuple[Storyboard, GenerationStats]:
+    """Route to Story Mode or Finance Math Mode (auto-analyzing prompt when mode='auto')."""
+    chosen = detect_prompt_mode(idea) if mode == "auto" else mode
+    if chosen == "story":
+        return generate_story_storyboard(idea, adapter=adapter, seed=seed, max_attempts=max_attempts)
+    return generate_storyboard(idea, adapter=adapter, seed=seed, max_attempts=max_attempts, avoid_examples=avoid_examples)
+
+
 def generate_storyboard(
     idea: str,
     adapter: LLMAdapter,

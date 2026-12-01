@@ -1,0 +1,23 @@
+{
+  "provider": "Pixabay",
+  "image_id": "8650941",
+  "page_url": "https://pixabay.com/photos/tokyo-japan-buildings-city-8650941/",
+  "photographer": "LoboStudioHamburg",
+  "license_name": "Pixabay Content License (free for commercial use; attribution appreciated)",
+  "downloaded_on": "2026-11-30",
+  "sha256": "32c15193208603ff1c2dac80308878b4b26e122d214544a8f7f1847e9b6edc94",
+  "width": 1280,
+  "height": 853,
+  "theme_tags": [
+    "buildings",
+    "city",
+    "city skyline",
+    "japan",
+    "lights",
+    "metropolis",
+    "night",
+    "skyscrapers",
+    "tokyo",
+    "urban"
+  ]
+}

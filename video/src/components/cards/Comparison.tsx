@@ -24,32 +24,32 @@ export const Comparison: React.FC<ComparisonProps> = ({ left, right }) => {
     <div style={{ display: "flex", gap: 16 }}>
       {sides.map((side, idx) => {
         const pop = spring({
-          frame: Math.max(0, frame - idx * 5),
+          frame: Math.max(0, frame - idx * 2),
           fps,
-          config: { damping: 16, stiffness: 150 },
+          config: { damping: 22, stiffness: 280 },
         });
         return (
           <div
             key={side.title}
             style={{
               flex: 1,
-              borderRadius: 22,
-              padding: "20px 22px",
+              borderRadius: 26,
+              padding: "28px 28px",
               backgroundColor: side.winner ? PALETTE.coralSoft : PALETTE.creamMuted,
               border: side.winner
-                ? `2px solid ${PALETTE.coral}`
-                : "2px solid transparent",
-              transform: `scale(${0.92 + 0.08 * pop})`,
+                ? `3px solid ${PALETTE.coral}`
+                : "3px solid transparent",
+              transform: `scale(${0.95 + 0.05 * pop})`,
               opacity: pop,
             }}
           >
             <div
               style={{
                 fontFamily: FONTS.mono,
-                fontSize: 30,
-                fontWeight: 700,
+                fontSize: 42,
+                fontWeight: 800,
                 color: side.winner ? PALETTE.coral : PALETTE.mutedText,
-                marginBottom: 8,
+                marginBottom: 12,
               }}
             >
               {side.title}
@@ -57,10 +57,10 @@ export const Comparison: React.FC<ComparisonProps> = ({ left, right }) => {
             <div
               style={{
                 fontFamily: FONTS.sans,
-                fontSize: 46,
-                fontWeight: 800,
+                fontSize: 72,
+                fontWeight: 900,
                 color: PALETTE.nearBlack,
-                marginBottom: 6,
+                marginBottom: 10,
               }}
             >
               {side.metric}

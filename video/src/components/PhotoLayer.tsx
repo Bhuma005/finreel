@@ -1,16 +1,20 @@
 import React from "react";
 import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
-import { pickMotionDirection } from "../tokens";
+import { PALETTE, pickMotionDirection } from "../tokens";
+
+export type PhotoMode = "full_zoom" | "corner_circle" | "parallax";
 
 export interface PhotoLayerProps {
   backgroundSrc?: string;
   cutoutSrc: string;
   seed: number;
+  photoMode?: PhotoMode;
 }
 
 export const PhotoLayer: React.FC<PhotoLayerProps> = ({
   cutoutSrc,
   seed,
+  photoMode = "full_zoom",
 }) => {
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
@@ -22,7 +26,11 @@ export const PhotoLayer: React.FC<PhotoLayerProps> = ({
   let fgScale = 1.0;
   let fgX = 0;
 
-  if (direction === "zoom-in") {
+  if (photoMode === "parallax") {
+    glowX = interpolate(progress, [0, 1], [62, 38]);
+    fgX = interpolate(progress, [0, 1], [-18, 18]);
+    fgScale = interpolate(progress, [0, 1], [1.02, 1.06]);
+  } else if (direction === "zoom-in") {
     glowY = interpolate(progress, [0, 1], [62, 52]);
     fgScale = interpolate(progress, [0, 1], [1.0, 1.05]);
   } else if (direction === "zoom-out") {
@@ -36,16 +44,47 @@ export const PhotoLayer: React.FC<PhotoLayerProps> = ({
     fgX = interpolate(progress, [0, 1], [-14, 14]);
   }
 
+  if (photoMode === "corner_circle") {
+    return (
+      <div
+        style={{
+          position: "absolute",
+          bottom: 420,
+          right: 68,
+          width: 210,
+          height: 210,
+          borderRadius: "50%",
+          overflow: "hidden",
+          backgroundColor: PALETTE.darkSlate,
+          border: `5px solid ${PALETTE.coral}`,
+          boxShadow: "0 16px 36px rgba(0, 0, 0, 0.25)",
+          zIndex: 35,
+          transform: `scale(${interpolate(progress, [0, 1], [0.97, 1.03])})`,
+        }}
+      >
+        <Img
+          src={cutoutSrc}
+          style={{
+            width: "118%",
+            height: "118%",
+            objectFit: "cover",
+            objectPosition: "center 18%",
+            marginLeft: "-9%",
+            marginTop: "2%",
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <AbsoluteFill style={{ backgroundColor: "#0D0E12", overflow: "hidden" }}>
-      {/* Ultra-soft full-frame radial gradient with smooth falloff (no rectangular/hard edge) */}
       <AbsoluteFill
         style={{
           background: `radial-gradient(ellipse 130% 95% at ${glowX}% ${glowY}%, rgba(96, 56, 48, 0.34) 0%, rgba(44, 34, 38, 0.22) 32%, rgba(20, 21, 27, 0.10) 62%, rgba(13, 14, 18, 0) 92%)`,
         }}
       />
 
-      {/* Subject cutout scaled up 25% and anchored flush at bottom so shoulders bleed off edge */}
       <AbsoluteFill
         style={{
           justifyContent: "flex-end",
@@ -67,7 +106,6 @@ export const PhotoLayer: React.FC<PhotoLayerProps> = ({
         />
       </AbsoluteFill>
 
-      {/* Soft bottom vignette fade so any lower edge blends smoothly */}
       <AbsoluteFill
         style={{
           background:

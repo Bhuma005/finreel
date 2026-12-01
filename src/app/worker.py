@@ -1,0 +1,587 @@
+"""Single-worker sequential job runner with stage caching and resume support."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+from src.app.db import STAGES, JobDatabase
+from src.app.safety import KeepAwakeGuard, format_friendly_error
+
+StageRunner = Callable[[str, dict[str, Any], dict[str, str]], dict[str, str] | None]
+
+
+def _stage_artifact_exists(stage: str, job_dir: Path) -> bool:
+    """Verify whether the cached artifact for a completed stage exists on disk."""
+    if stage == "script":
+        return (job_dir / "script.json").is_file()
+    if stage == "voice":
+        return (job_dir / "voice_mix.wav").is_file() and (job_dir / "sync.json").is_file()
+    if stage == "cutout":
+        return (job_dir / "cutout.png").is_file() and (job_dir / "cutout_meta.json").is_file()
+    if stage == "render":
+        return (job_dir / "video.mp4").is_file() and (job_dir / "metadata.txt").is_file()
+    return False
+
+
+def _word_trim(text: str, max_chars: int = 48) -> str:
+    """Trim text to <= max_chars at a word boundary without cutting mid-word."""
+    t = " ".join(text.split())
+    if len(t) <= max_chars:
+        return t
+    cut = t[:max_chars].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return cut or t[:max_chars]
+
+
+def _resolve_placeholders(val: Any, calc_results: list[dict[str, Any]]) -> Any:
+    """Resolve {{RESULT_i}} placeholders in strings/lists/dicts using storyboard calculations."""
+    import re
+
+    if isinstance(val, str):
+        m = re.fullmatch(r"\{\{RESULT_(\d+)\}\}", val.strip())
+        if m:
+            idx = int(m.group(1))
+            if idx < len(calc_results):
+                return calc_results[idx].get("future_value") or calc_results[idx].get("total") or 0
+        for idx, rec in enumerate(calc_results):
+            fmt = str(rec.get("future_value_formatted") or rec.get("future_value") or "")
+            val = val.replace(f"{{{{RESULT_{idx}}}}}", fmt)
+        return val
+    if isinstance(val, list):
+        return [_resolve_placeholders(x, calc_results) for x in val]
+    if isinstance(val, dict):
+        return {k: _resolve_placeholders(v, calc_results) for k, v in val.items()}
+    return val
+
+
+def _normalize_card_for_remotion(
+    component: str,
+    raw_data: dict[str, Any],
+    beat: str,
+    caption: str,
+    english_text: str,
+    calc_results: list[dict[str, Any]],
+) -> tuple[str, dict[str, Any]]:
+    """Map LLM component_data into exact Remotion card component props."""
+    import re
+
+    data = _resolve_placeholders(dict(raw_data or {}), calc_results)
+    if component == "FullScreenCard" or (component == "TermCard" and "meaning" not in data):
+        text = str(data.get("text") or english_text or caption)
+        return "TermCard", {
+            "term": beat.upper(),
+            "expansion": caption,
+            "meaning": text,
+        }
+
+    if component == "BigNumber":
+        raw_val = data.get("value", 0)
+        prefix = str(data.get("prefix", ""))
+        if isinstance(raw_val, str):
+            if "₹" in raw_val and not prefix:
+                prefix = "₹"
+            nums = re.findall(r"[\d.]+", raw_val.replace(",", ""))
+            num_val = float(nums[0]) if nums else 0
+            num_val = int(num_val) if float(num_val).is_integer() else num_val
+        else:
+            num_val = raw_val
+        return "BigNumber", {
+            "value": num_val,
+            "prefix": prefix,
+            "suffix": str(data.get("suffix", "")),
+            "label": str(data.get("label") or caption),
+            "sublabel": str(data.get("sublabel") or english_text[:80]),
+        }
+
+    if component == "BarChart" and "items" not in data:
+        labels = list(data.get("labels") or ["Invested", "Value"])
+        values = list(data.get("values") or [100, 300])
+        items = []
+        for idx, (lbl, val) in enumerate(zip(labels, values)):
+            try:
+                num = float(val)
+            except (TypeError, ValueError):
+                num = 0.0
+            disp = f"₹{int(round(num)):,}" if num >= 100 else str(val)
+            items.append(
+                {
+                    "label": str(lbl),
+                    "value": num,
+                    "displayValue": disp,
+                    "highlight": idx == len(labels) - 1,
+                }
+            )
+        return "BarChart", {"items": items, "caption": caption}
+
+    if component == "Timeline":
+        steps_in = list(data.get("steps") or [])
+        norm_steps = []
+        for idx, st in enumerate(steps_in):
+            if isinstance(st, dict) and "marker" in st and "text" in st:
+                norm_steps.append(st)
+            else:
+                norm_steps.append({"marker": f"Step {idx + 1}", "text": str(st)})
+        if not norm_steps:
+            norm_steps = [{"marker": beat.upper(), "text": english_text or caption}]
+        return "Timeline", {"steps": norm_steps}
+
+    if component == "Comparison" and ("left" not in data or "right" not in data):
+        return "Comparison", {
+            "left": {
+                "title": str(data.get("leftTitle") or "Before"),
+                "metric": str(data.get("leftValue") or "—"),
+                "note": str(data.get("leftNote") or ""),
+                "winner": False,
+            },
+            "right": {
+                "title": str(data.get("rightTitle") or "After"),
+                "metric": str(data.get("rightValue") or caption),
+                "note": str(data.get("rightNote") or ""),
+                "winner": True,
+            },
+        }
+
+    if component == "Checklist":
+        items = [str(x) for x in (data.get("items") or []) if str(x).strip()]
+        if not items:
+            items = [caption, english_text[:60] or caption]
+        return "Checklist", {"items": items}
+
+    return component, data
+
+
+def _build_story_split_variants(
+    english_text: str,
+    caption: str,
+    beat: str,
+    used_themes: set[str] | None = None,
+) -> list[tuple[str, dict[str, Any], str]]:
+    """Analyze story narration for concrete objects and return non-repeating visual cards."""
+    from src.vision.product_images import extract_unique_story_visuals
+
+    return extract_unique_story_visuals(english_text, caption, beat, used_themes=used_themes)
+
+
+def storyboard_to_sentence_specs(sb: Any) -> list[Any]:
+    """Convert a validated Storyboard into SentenceSpec items (~3s opening photo only, rich story visuals)."""
+    from src.pipeline.sync import SentenceSpec
+
+    calc_results = [
+        (c.result if hasattr(c, "result") else {}) for c in getattr(sb, "calculations", [])
+    ]
+    total_est = sum(float(s.seconds or 6.0) for s in sb.scenes)
+    speed = 1.08 if total_est > 45.0 else 1.0
+
+    used_themes: set[str] = set()
+    specs: list[SentenceSpec] = []
+    for i, s in enumerate(sb.scenes):
+        # Creator photo ONLY on opening beat (s1_a ~2.8-3.0s); rest are full visual scenes
+        is_photo = i == 0
+        comp, data = _normalize_card_for_remotion(
+            s.component,
+            dict(s.component_data),
+            s.beat,
+            s.english_caption,
+            s.english_text,
+            calc_results,
+        )
+        variants = _build_story_split_variants(s.english_text, s.english_caption, s.beat, used_themes=used_themes)
+        split_comp, split_data, split_cap = variants[0]
+        specs.append(
+            SentenceSpec(
+                sentence_id=s.id,
+                beat=s.beat,
+                voice_text=s.voice_text,
+                caption=s.english_caption,
+                header=s.english_caption,
+                tag=s.beat.upper(),
+                component=comp,
+                data=data,
+                photo_mode="full_zoom" if i == 0 else "cutout",
+                scene_mode="photo" if is_photo else "visual",
+                speed=speed,
+                split_component=split_comp,
+                split_data=split_data,
+                split_caption=split_cap,
+                split_variants=variants,
+            )
+        )
+    return specs
+
+
+def _master_mp4_audio(mp4_path: Path) -> None:
+    """Two-pass loudnorm on the exported MP4 audio stream (-14.0 LUFS, TP <= -1.6 dBFS)."""
+    r1 = subprocess.run(
+        ["ffmpeg", "-y", "-i", str(mp4_path), "-af", "loudnorm=I=-14.0:TP=-1.6:LRA=7.0:print_format=json", "-f", "null", "-"],
+        capture_output=True, text=True, check=True,
+    )
+    js, je = r1.stderr.rfind("{"), r1.stderr.rfind("}") + 1
+    m = json.loads(r1.stderr[js:je]) if (js != -1 and je > js) else {}
+    af2 = (
+        f"loudnorm=I=-14.0:TP=-1.6:LRA=7.0:measured_I={m['input_i']}:measured_LRA={m['input_lra']}"
+        f":measured_TP={m['input_tp']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true"
+        if m else "loudnorm=I=-14.0:TP=-1.6:LRA=7.0"
+    )
+    tmp_mp4 = mp4_path.with_suffix(".master.mp4")
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", str(mp4_path), "-c:v", "copy", "-af", af2, "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(tmp_mp4)],
+        check=True, capture_output=True,
+    )
+    tmp_mp4.replace(mp4_path)
+
+
+def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, str]) -> dict[str, str] | None:
+    """Execute one real FinReel pipeline stage, caching outputs in job_dir."""
+    job_dir = Path(job["job_dir"])
+    job_dir.mkdir(parents=True, exist_ok=True)
+    repo_root = Path(__file__).resolve().parents[2]
+
+    if stage == "script":
+        from src.script.generator import generate_reel_storyboard
+        from src.script.llm import GeminiAdapter, GroqAdapter
+
+        if os.environ.get("GEMINI_API_KEY", "").strip():
+            adapter = GeminiAdapter()
+        elif os.environ.get("GROQ_API_KEY", "").strip():
+            adapter = GroqAdapter()
+        else:
+            raise ValueError("Neither GEMINI_API_KEY nor GROQ_API_KEY is set in environment.")
+        sb, _ = generate_reel_storyboard(
+            job["idea"],
+            adapter=adapter,
+            mode=job.get("mode", "auto"),
+            seed=abs(hash(job["id"])) % 6 + 1,
+        )
+        (job_dir / "script.json").write_text(sb.model_dump_json(indent=2), encoding="utf-8")
+        return None
+
+    if stage == "voice":
+        from src.pipeline.motion_qa import pick_non_repeating_seed, plan_transitions
+        from src.pipeline.sync import synthesize_synced_reel
+        from src.script.schema import Storyboard
+        from src.voice.audio_library import load_licensed_library, select_music_track
+        from src.voice.audio_qa import measure_audio_qa
+        from src.voice.engine import IndicTinyTtsEngine
+        from src.voice.music_sync import detect_beat_grid, mix_voice_music_sfx
+        from src.voice.sfx import render_sfx_track
+
+        sb = Storyboard.model_validate_json((job_dir / "script.json").read_text(encoding="utf-8"))
+        specs = storyboard_to_sentence_specs(sb)
+
+        music_dir = settings.get("music_dir", "music")
+        tracks, _ = load_licensed_library(music_dir)
+        selected_music = next(
+            (t for t in tracks if "691837" in t.source_url or t.title == "Easy Going Music Loop"),
+            None,
+        ) or select_music_track(tracks, preferred_bpm=(90.0, 100.0), mood="calm")
+        beat_grid = (
+            detect_beat_grid(selected_music.audio_path, bpm_hint=selected_music.bpm)
+            if selected_music is not None
+            else None
+        )
+
+        engine = IndicTinyTtsEngine(
+            voice="male", speed=1.0, seed=0, pause_seconds=0.18, max_sentences_per_chunk=1
+        )
+        stem_wav = job_dir / "voice_stem.wav"
+        sync_res = synthesize_synced_reel(
+            specs,
+            engine,
+            stem_wav,
+            fps=30,
+            pause_seconds=0.18,
+            voice_polish_v2=True,
+            beat_grid=beat_grid,
+            single_photo_hook_only=True,
+        )
+        voice_qa = measure_audio_qa(stem_wav)
+
+        _, motion_seed = pick_non_repeating_seed(repo_root / "caches" / "seed_history.json")
+        transitions = plan_transitions(sync_res.beats, seed=motion_seed, max_types=4)
+        tr_by_to = {t.to_id: t for t in transitions}
+
+        sfx_wav = job_dir / "sfx.wav"
+        sfx_events: list[tuple[float, str]] = [(0.15, "riser")]
+        for i, b in enumerate(sync_res.beats):
+            if i == 0:
+                continue
+            tr = tr_by_to.get(b.sentence_id)
+            mid_t = (tr.time_s + tr.duration_s * 0.5) if tr else b.start_sec
+            t_type = tr.transition_type if tr else "slide-up"
+            kind = "whoosh" if t_type in ("zoom-through", "push", "iris") else ("swipe" if t_type in ("wipe", "flip") else "pop")
+            sfx_events.append((mid_t, kind))
+        render_sfx_track(
+            sync_res.total_seconds,
+            sfx_events,
+            voice_peak_dbfs=voice_qa.true_peak_dbfs,
+            out_wav_path=sfx_wav,
+        )
+        mix_wav = job_dir / "voice_mix.wav"
+        mix_voice_music_sfx(
+            stem_wav,
+            mix_wav,
+            sfx_wav=sfx_wav,
+            music_wav=selected_music.audio_path if selected_music else None,
+        )
+        sync_payload = {
+            "total_frames": sync_res.total_frames,
+            "total_seconds": sync_res.total_seconds,
+            "motion_seed": motion_seed,
+            "music_title": selected_music.title if selected_music else "",
+            "music_url": selected_music.source_url if selected_music else "",
+            "beats": [
+                {
+                    "sentenceId": b.sentence_id,
+                    "beat": b.beat,
+                    "startFrame": b.start_frame,
+                    "endFrame": b.end_frame,
+                    "caption": b.caption,
+                    "header": b.header,
+                    "tag": b.tag,
+                    "component": b.component,
+                    "data": b.data,
+                    "photoMode": b.photo_mode,
+                    "sceneMode": b.scene_mode,
+                    "transitionIn": tr_by_to[b.sentence_id].transition_type if b.sentence_id in tr_by_to else None,
+                }
+                for b in sync_res.beats
+            ],
+        }
+        (job_dir / "sync.json").write_text(json.dumps(sync_payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        return None
+
+    if stage == "cutout":
+        from PIL import Image, ImageFilter
+        from src.pipeline.motion_qa import detect_cutout_face_box
+        from src.vision.bg_library import load_background_library, select_background_from_library
+        from src.vision.cutout import create_cutout
+
+        cutout_out = job_dir / "cutout.png"
+        create_cutout(job["photo_path"], cutout_out)
+        with Image.open(cutout_out) as cim:
+            bbox = cim.getbbox()
+            if bbox and bbox[3] < cim.height:
+                cim = cim.crop((0, 0, cim.width, bbox[3]))
+                cim.save(cutout_out)
+            if cim.width < 1080:
+                scale = 1280.0 / max(1, cim.width)
+                new_size = (1280, int(round(cim.height * scale)))
+                up = cim.resize(new_size, Image.Resampling.LANCZOS).filter(
+                    ImageFilter.UnsharpMask(radius=1.0, percent=70, threshold=3)
+                )
+                up.save(cutout_out)
+
+        face_box = detect_cutout_face_box(cutout_out)
+        meta: dict[str, Any] = {"face_box": face_box, "bg_attribution": ""}
+        lib_entries = load_background_library(repo_root / "assets" / "backgrounds")
+        if lib_entries:
+            winner, _, _ = select_background_from_library(
+                job["idea"],
+                library_dir=repo_root / "assets" / "backgrounds",
+                qa_dir=job_dir / "qa_backgrounds",
+            )
+            shutil.copy2(winner.entry.image_path, job_dir / "bg_photo.jpg")
+            meta["bg_attribution"] = f"Image by {winner.entry.photographer} on Pixabay ({winner.entry.page_url})"
+        (job_dir / "cutout_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+        # Generate/cache product & story-scene images for StoryVisualCards
+        sync_path = job_dir / "sync.json"
+        if sync_path.is_file():
+            from src.vision.product_images import generate_product_image
+
+            sync_data = json.loads(sync_path.read_text(encoding="utf-8"))
+            updated_sync = False
+            for b in sync_data.get("beats", []):
+                if b.get("component") == "StoryVisualCard":
+                    bdata = b.get("data") or {}
+                    prompt = bdata.get("imagePrompt")
+                    slug = bdata.get("imageSlug") or bdata.get("theme")
+                    if prompt and slug:
+                        gen_p = generate_product_image(prompt, slug, cache_dir=repo_root / "caches" / "product_images")
+                        if gen_p is not None and gen_p.is_file():
+                            local_name = f"prod_{slug}.png"
+                            shutil.copy2(gen_p, job_dir / local_name)
+                            bdata["imageSrc"] = f"job_{job['id']}_{local_name}"
+                            updated_sync = True
+            if updated_sync:
+                sync_path.write_text(json.dumps(sync_data, indent=2, ensure_ascii=False), encoding="utf-8")
+        return None
+
+    if stage == "render":
+        from src.script.schema import Storyboard
+
+        sb = Storyboard.model_validate_json((job_dir / "script.json").read_text(encoding="utf-8"))
+        sync_data = json.loads((job_dir / "sync.json").read_text(encoding="utf-8"))
+        cut_meta = json.loads((job_dir / "cutout_meta.json").read_text(encoding="utf-8"))
+        calc_results = [c.result for c in getattr(sb, "calculations", [])]
+        for b in sync_data.get("beats", []):
+            norm_comp, norm_data = _normalize_card_for_remotion(
+                b["component"], b.get("data", {}), b.get("beat", "point"), b.get("caption", ""), b.get("header", ""), calc_results
+            )
+            b["component"] = norm_comp
+            b["data"] = norm_data
+
+        pub_dir = repo_root / "video" / "public"
+        cutout_pub = f"job_{job['id']}_cutout.png"
+        audio_pub = f"job_{job['id']}_audio.wav"
+        bg_pub = f"job_{job['id']}_bg.jpg"
+        props_file = repo_root / "video" / "out" / f"{job['id']}_props.json"
+        props_file.parent.mkdir(parents=True, exist_ok=True)
+
+        shutil.copy2(job_dir / "cutout.png", pub_dir / cutout_pub)
+        shutil.copy2(job_dir / "voice_mix.wav", pub_dir / audio_pub)
+
+        props: dict[str, Any] = {
+            "cutoutSrc": cutout_pub,
+            "audioSrc": audio_pub,
+            "seed": sync_data.get("motion_seed", 1),
+            "durationInFrames": sync_data["total_frames"],
+            "captionLanguage": "en",
+            "headlineLanguage": "en",
+            "showCornerAvatar": True,
+            "cornerAvatarPosition": "top-left",
+            "channelName": "@FinReelTelugu",
+            "cutoutFaceBox": cut_meta["face_box"],
+            "beats": sync_data["beats"],
+        }
+        has_bg = (job_dir / "bg_photo.jpg").is_file()
+        if has_bg:
+            shutil.copy2(job_dir / "bg_photo.jpg", pub_dir / bg_pub)
+            props["photoBackgroundSrc"] = bg_pub
+
+        copied_prods: list[Path] = []
+        for prod_f in job_dir.glob("prod_*.png"):
+            dest_p = pub_dir / f"job_{job['id']}_{prod_f.name}"
+            shutil.copy2(prod_f, dest_p)
+            copied_prods.append(dest_p)
+
+        props_file.write_text(json.dumps(props, ensure_ascii=False), encoding="utf-8")
+
+        vid_out = job_dir / "video.mp4"
+        npx_cmd = "npx.cmd" if os.name == "nt" else "npx"
+        try:
+            proc = subprocess.run(
+                [
+                    npx_cmd,
+                    "remotion",
+                    "render",
+                    "src/index.ts",
+                    "SyncedReel",
+                    str(vid_out.resolve()),
+                    f"--props={props_file.resolve()}",
+                    "--audio-bitrate=192k",
+                    "--concurrency=3",
+                    "--overwrite",
+                ],
+                cwd=str(repo_root / "video"),
+                capture_output=True,
+                text=True,
+            )
+            if proc.returncode != 0:
+                tail = (proc.stderr or proc.stdout or "").strip()[-600:]
+                raise RuntimeError(f"Remotion render failed (exit {proc.returncode}): {tail}")
+            _master_mp4_audio(vid_out)
+        finally:
+            for p in (pub_dir / cutout_pub, pub_dir / audio_pub, pub_dir / bg_pub, props_file, *copied_prods):
+                p.unlink(missing_ok=True)
+
+        meta_out = job_dir / "metadata.txt"
+        lines = [
+            f"Title: {sb.metadata.title}",
+            "",
+            f"Description:\n{sb.metadata.description}",
+            "Voice: Indic Tiny TTS: Telugu (CC-BY-4.0)",
+        ]
+        if sync_data.get("music_title"):
+            lines.append(f"Music: {sync_data['music_title']} ({sync_data.get('music_url', '')})")
+        if cut_meta.get("bg_attribution"):
+            lines.append(f"Background: {cut_meta['bg_attribution']}")
+        lines.append("Educational only, not investment advice.")
+        meta_out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return {"video_path": str(vid_out), "metadata_path": str(meta_out)}
+
+    raise ValueError(f"Unknown stage: {stage}")
+
+
+class JobWorker:
+    """Single-threaded sequential background worker (one job at a time, resumes from cache)."""
+
+    def __init__(
+        self,
+        db: JobDatabase,
+        stage_runner: StageRunner | None = None,
+        poll_interval_s: float = 0.25,
+    ) -> None:
+        self.db = db
+        self.stage_runner = stage_runner or default_stage_runner
+        self.poll_interval_s = poll_interval_s
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(target=self._loop, name="finreel-worker", daemon=True)
+        self._thread.start()
+
+    def stop(self, timeout: float = 2.0) -> None:
+        self._stop_event.set()
+        if self._thread is not None:
+            self._thread.join(timeout=timeout)
+
+    def process_one_job(self) -> bool:
+        """Pick the next pending/interrupted job and run remaining stages sequentially."""
+        job = self.db.next_pending_job()
+        if job is None:
+            return False
+
+        job_id = job["id"]
+        job_dir = Path(job["job_dir"])
+        last_done = job.get("last_completed_stage") or ""
+        start_idx = STAGES.index(last_done) + 1 if last_done in STAGES else 0
+        settings = self.db.get_settings()
+
+        with KeepAwakeGuard():
+            try:
+                final_paths: dict[str, str] = {}
+                for stage in STAGES[start_idx:]:
+                    if self._stop_event.is_set():
+                        return True
+                    self.db.update_job(job_id, status=stage, error="")
+                    if _stage_artifact_exists(stage, job_dir):
+                        self.db.update_job(job_id, last_completed_stage=stage)
+                        continue
+                    res = self.stage_runner(stage, self.db.get_job(job_id) or job, settings)
+                    if res:
+                        final_paths.update(res)
+                    self.db.update_job(job_id, last_completed_stage=stage)
+
+                vid_p = final_paths.get("video_path") or str(job_dir / "video.mp4")
+                meta_p = final_paths.get("metadata_path") or str(job_dir / "metadata.txt")
+                self.db.update_job(
+                    job_id,
+                    status="done",
+                    error="",
+                    video_path=vid_p,
+                    metadata_path=meta_p,
+                )
+            except Exception as exc:
+                self.db.update_job(
+                    job_id,
+                    status="failed",
+                    error=format_friendly_error(exc),
+                )
+        return True
+
+    def _loop(self) -> None:
+        while not self._stop_event.is_set():
+            did_work = self.process_one_job()
+            if not did_work:
+                time.sleep(self.poll_interval_s)

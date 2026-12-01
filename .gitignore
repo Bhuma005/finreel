@@ -5,6 +5,13 @@
 /models/
 /caches/
 /.env
+/assets/backgrounds/*.jpg
+/assets/backgrounds/*.png
+/music/*.mp3
+/music/shortlist/*.mp3
+/music/shortlist/auditions/
+/sfx/*.mp3
+/sfx/shortlist/*/*.mp3
 
 # Python / uv
 /.venv/

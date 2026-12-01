@@ -18,19 +18,20 @@ export const BigNumber: React.FC<BigNumberProps> = ({
   sublabel,
 }) => {
   const frame = useCurrentFrame();
-  const progress = interpolate(frame, [0, 22], [0, 1], {
+  // Entrance/count-up completes within <= 0.4 s (12 frames @ 30fps)
+  const progress = interpolate(frame, [0, 12], [0, 1], {
     extrapolateRight: "clamp",
   });
   const current = Math.round(value * progress);
   const formatted = current.toLocaleString("en-IN");
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16, alignItems: "center", textAlign: "center" }}>
       <div
         style={{
           fontFamily: FONTS.sans,
-          fontSize: 76,
-          fontWeight: 800,
+          fontSize: 144,
+          fontWeight: 900,
           lineHeight: 1.0,
           letterSpacing: "-0.03em",
           color: PALETTE.coral,
@@ -43,8 +44,8 @@ export const BigNumber: React.FC<BigNumberProps> = ({
       <div
         style={{
           fontFamily: FONTS.sans,
-          fontSize: 30,
-          fontWeight: 700,
+          fontSize: 48,
+          fontWeight: 800,
           color: PALETTE.nearBlack,
         }}
       >
@@ -54,8 +55,8 @@ export const BigNumber: React.FC<BigNumberProps> = ({
         <div
           style={{
             fontFamily: FONTS.mono,
-            fontSize: 30,
-            lineHeight: 1.32,
+            fontSize: 44,
+            lineHeight: 1.3,
             color: PALETTE.mutedText,
           }}
         >

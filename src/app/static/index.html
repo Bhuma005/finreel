@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>FinReel Local Studio</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #111319; color: #f5f3ee; margin: 0; padding: 24px; }
+    .wrap { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: 380px 1fr; gap: 22px; }
+    .panel { background: #191c25; border: 1px solid #2b2f3d; border-radius: 16px; padding: 20px; }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    h2 { margin: 0 0 12px; font-size: 16px; color: #e2e5ec; }
+    .muted { color: #9ea4b2; font-size: 13px; margin: 0 0 14px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 6px; color: #cfd4df; }
+    textarea, input[type="text"], select { width: 100%; background: #101218; color: #f5f3ee; border: 1px solid #303545; border-radius: 10px; padding: 10px 12px; font: inherit; }
+    textarea { min-height: 92px; resize: vertical; }
+    .preview-box { margin-top: 10px; border: 1px dashed #394054; border-radius: 12px; padding: 10px; text-align: center; background: #12141b; }
+    .preview-box img { max-width: 100%; max-height: 220px; border-radius: 8px; display: none; margin: 0 auto; }
+    button { border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 700; cursor: pointer; font-size: 13px; }
+    .btn-primary { width: 100%; margin-top: 14px; background: #e85d3f; color: #fff; font-size: 15px; padding: 12px; }
+    .btn-secondary { background: #272b38; color: #e8ebf2; }
+    .btn-danger { background: #4a2328; color: #ffb3ba; }
+    .btn-good { background: #1e7f49; color: #fff; }
+    .banner { margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 13px; display: none; }
+    .banner.err { display: block; background: #421f24; color: #ffc2c7; border: 1px solid #7c353e; }
+    .banner.ok { display: block; background: #183626; color: #bdf2d1; border: 1px solid #2b6947; }
+    .job-card { background: #13151d; border: 1px solid #2a2e3c; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+    .job-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .badge { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; text-transform: uppercase; background: #262a37; }
+    .badge.done { background: #1d6b40; }
+    .badge.failed { background: #872b34; }
+    .stages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0; }
+    .stage { text-align: center; font-size: 11px; padding: 5px; border-radius: 6px; background: #1e222d; color: #8c93a3; }
+    .stage.done { background: #1c4e32; color: #b9f5d0; }
+    .stage.active { background: #e85d3f; color: #fff; }
+    .job-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    video { width: 100%; max-height: 440px; border-radius: 12px; background: #000; margin-top: 10px; display: none; }
+    .row { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div>
+      <div class="panel">
+        <h1>FinReel Local Studio</h1>
+        <p class="muted">Sequential 1-at-a-time pipeline with stage caching &amp; resume.</p>
+        <label for="mode">Reel Mode</label>
+        <select id="mode">
+          <option value="auto" selected>Auto (Analyze Idea or Story)</option>
+          <option value="story">Story Mode (Keep Story / No Forced Math)</option>
+          <option value="math">Finance Math (SIP / RD / Calculations)</option>
+        </select>
+        <label for="idea">Reel Idea or Full Story</label>
+        <textarea id="idea" placeholder="Paste a full story OR type a topic idea (e.g. ₹5,000/mo SIP vs Bank RD for 10 years)"></textarea>
+        <label for="photo">Creator Photo (min 480×480, sharp)</label>
+        <input type="file" id="photo" accept="image/*" />
+        <div class="preview-box">
+          <img id="photoPreview" alt="Preview" />
+          <div id="photoHint" class="muted" style="margin:6px 0 0;">No photo selected</div>
+        </div>
+        <button class="btn-primary" id="genBtn" onclick="submitJob()">Generate Reel</button>
+        <div id="formBanner" class="banner"></div>
+      </div>
+
+      <div class="panel" style="margin-top:16px;">
+        <h2>Settings &amp; Disk</h2>
+        <label for="voiceDir">Reference Voice Folder</label>
+        <input type="text" id="voiceDir" />
+        <label for="musicDir">Music Folder</label>
+        <input type="text" id="musicDir" />
+        <button class="btn-secondary" style="margin-top:10px;" onclick="saveSettings()">Save Settings</button>
+        <div class="row" style="margin-top:16px; padding-top:12px; border-top:1px solid #2b2f3d;">
+          <div id="diskInfo" class="muted" style="margin:0;">Disk: —</div>
+          <button class="btn-danger" onclick="cleanupDisk()">Delete Old Renders</button>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel">
+        <h2>Preview Player</h2>
+        <div id="previewLabel" class="muted">Click "Preview" on any completed job below.</div>
+        <video id="player" controls></video>
+      </div>
+
+      <div class="panel" style="margin-top:16px;">
+        <h2>Render Queue</h2>
+        <div id="queue"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const STAGES = ['script', 'voice', 'cutout', 'render'];
+
+document.getElementById('photo').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  const img = document.getElementById('photoPreview');
+  const hint = document.getElementById('photoHint');
+  if (!file) { img.style.display = 'none'; hint.textContent = 'No photo selected'; return; }
+  const url = URL.createObjectURL(file);
+  img.onload = () => {
+    hint.textContent = `${file.name} (${img.naturalWidth}×${img.naturalHeight})`;
+    if (img.naturalWidth < 480 || img.naturalHeight < 480) {
+      showBanner(`Photo too small (${img.naturalWidth}×${img.naturalHeight}). Minimum 480×480 required.`, true);
+    } else {
+      clearBanner();
+    }
+  };
+  img.src = url;
+  img.style.display = 'block';
+});
+
+function showBanner(msg, isErr) {
+  const b = document.getElementById('formBanner');
+  b.textContent = msg;
+  b.className = 'banner ' + (isErr ? 'err' : 'ok');
+}
+function clearBanner() {
+  const b = document.getElementById('formBanner');
+  b.className = 'banner';
+  b.textContent = '';
+}
+
+async function submitJob() {
+  const idea = document.getElementById('idea').value.trim();
+  const mode = document.getElementById('mode').value;
+  const photo = document.getElementById('photo').files[0];
+  if (!idea) return showBanner('Please enter an idea or story.', true);
+  if (!photo) return showBanner('Please upload a portrait photo.', true);
+  const fd = new FormData();
+  fd.append('idea', idea);
+  fd.append('mode', mode);
+  fd.append('photo', photo);
+  const res = await fetch('/api/jobs', { method: 'POST', body: fd });
+  const data = await res.json();
+  if (!res.ok) return showBanner(data.detail || 'Upload rejected.', true);
+  showBanner(`Queued ${data.job.id} (${data.photo_info.width}×${data.photo_info.height}, sharpness ${data.photo_info.sharpness})`, false);
+  document.getElementById('idea').value = '';
+  refreshAll();
+}
+
+function renderStages(job) {
+  const doneIdx = STAGES.indexOf(job.last_completed_stage);
+  return STAGES.map((st, idx) => {
+    let cls = 'stage';
+    if (job.status === 'done' || idx <= doneIdx) cls += ' done';
+    else if (job.status === st) cls += ' active';
+    return `<div class="${cls}">${st}</div>`;
+  }).join('');
+}
+
+async function refreshJobs() {
+  const res = await fetch('/api/jobs');
+  const data = await res.json();
+  const q = document.getElementById('queue');
+  if (!data.jobs.length) { q.innerHTML = '<div class="muted">No jobs yet.</div>'; return; }
+  q.innerHTML = data.jobs.map(j => `
+    <div class="job-card">
+      <div class="job-top">
+        <strong>${j.id} <span class="badge">${j.mode || 'auto'}</span></strong>
+        <span class="badge ${j.status}">${j.status}</span>
+      </div>
+      <div style="margin-top:6px;">${j.idea}</div>
+      <div class="stages">${renderStages(j)}</div>
+      ${j.error ? `<div class="banner err" style="display:block;">${j.error}</div>` : ''}
+      <div class="job-actions">
+        ${j.status === 'done' ? `<button class="btn-good" onclick="previewVideo('${j.id}')">Preview</button>` : ''}
+        ${j.status === 'done' ? `<a href="/api/jobs/${j.id}/video?download=1"><button class="btn-secondary">Download MP4</button></a>` : ''}
+        ${j.status === 'done' ? `<a href="/api/jobs/${j.id}/metadata"><button class="btn-secondary">Download metadata.txt</button></a>` : ''}
+        ${['script','voice','cutout','render','done','failed'].includes(j.status) && j.last_completed_stage ? `<button class="btn-secondary" onclick="toggleScript('${j.id}')">View Script</button>` : ''}
+        ${j.status === 'failed' ? `<button class="btn-primary" style="width:auto;margin:0;" onclick="retryJob('${j.id}')">Retry from Cache</button>` : ''}
+        <button class="btn-danger" onclick="deleteJob('${j.id}')">Delete</button>
+      </div>
+      <div id="script-${j.id}" style="display:none;margin-top:10px;padding:12px;border-radius:10px;background:#0e1017;border:1px solid #292e3d;font-size:12px;line-height:1.5;"></div>
+    </div>
+  `).join('');
+  openScripts.forEach((id) => { const el = document.getElementById('script-' + id); if (el) loadScriptInto(id, el); });
+}
+
+const openScripts = new Set();
+async function toggleScript(id) {
+  const el = document.getElementById('script-' + id);
+  if (!el) return;
+  if (openScripts.has(id)) {
+    openScripts.delete(id);
+    el.style.display = 'none';
+    return;
+  }
+  openScripts.add(id);
+  await loadScriptInto(id, el);
+}
+async function loadScriptInto(id, el) {
+  el.style.display = 'block';
+  const res = await fetch(`/api/jobs/${id}/script`);
+  if (!res.ok) { el.textContent = 'Script not ready yet.'; return; }
+  const sb = await res.json();
+  el.innerHTML = `<div style="font-weight:700;margin-bottom:6px;color:#ffd2c7;">${sb.title || ''}</div>` +
+    (sb.scenes || []).map(s => `<div style="margin-bottom:6px;"><strong>[${s.beat.toUpperCase()} • ${s.component}]</strong> ${s.english_text}<br/><span style="color:#9ea4b2;">${s.telugu_text || ''}</span></div>`).join('');
+}
+
+function previewVideo(id) {
+  const p = document.getElementById('player');
+  document.getElementById('previewLabel').textContent = `Playing ${id}.mp4`;
+  p.preload = 'auto';
+  p.src = `/api/jobs/${id}/video?t=${Date.now()}`;
+  p.style.display = 'block';
+  p.load();
+  p.play().catch(() => {});
+}
+
+async function retryJob(id) { await fetch(`/api/jobs/${id}/retry`, { method: 'POST' }); refreshAll(); }
+async function deleteJob(id) { await fetch(`/api/jobs/${id}`, { method: 'DELETE' }); refreshAll(); }
+
+async function loadSettingsAndDisk() {
+  const [sRes, dRes] = await Promise.all([fetch('/api/settings'), fetch('/api/disk')]);
+  const s = await sRes.json();
+  const d = await dRes.json();
+  if (!document.getElementById('voiceDir').value) document.getElementById('voiceDir').value = s.voice_ref_dir || 'voice';
+  if (!document.getElementById('musicDir').value) document.getElementById('musicDir').value = s.music_dir || 'music';
+  document.getElementById('diskInfo').textContent = `Outputs: ${d.total_mb} MB (${d.job_render_count} job renders)`;
+}
+
+async function saveSettings() {
+  await fetch('/api/settings', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      voice_ref_dir: document.getElementById('voiceDir').value,
+      music_dir: document.getElementById('musicDir').value
+    })
+  });
+  showBanner('Settings saved.', false);
+}
+
+async function cleanupDisk() {
+  const res = await fetch('/api/disk/cleanup', { method: 'POST' });
+  const data = await res.json();
+  showBanner(`Deleted ${data.deleted_count} old render(s), freed ${data.freed_mb} MB.`, false);
+  loadSettingsAndDisk();
+}
+
+function refreshAll() { refreshJobs(); loadSettingsAndDisk(); }
+refreshAll();
+setInterval(refreshJobs, 2000);
+</script>
+</body>
+</html>

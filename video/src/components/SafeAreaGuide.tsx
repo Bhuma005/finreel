@@ -11,6 +11,10 @@ export const SafeAreaGuide: React.FC<SafeAreaGuideProps> = ({ visible }) => {
     return null;
   }
 
+  const rightDangerWidth = Math.round(CANVAS.width * 0.15); // 162px (right 15%)
+  const rightDangerTop = Math.round(CANVAS.height * 0.45); // 864px (45%)
+  const rightDangerHeight = Math.round(CANVAS.height * 0.45); // 45% -> 90%
+
   return (
     <AbsoluteFill style={{ pointerEvents: "none", zIndex: 100 }}>
       {/* Top 12% danger zone */}
@@ -57,6 +61,31 @@ export const SafeAreaGuide: React.FC<SafeAreaGuideProps> = ({ visible }) => {
         BOTTOM SAFE MARGIN ({Math.round((SAFE_AREA.bottom / CANVAS.height) * 100)}%)
       </div>
 
+      {/* Right 15% action buttons zone (45% to 90% height) */}
+      <div
+        style={{
+          position: "absolute",
+          top: rightDangerTop,
+          right: 0,
+          width: rightDangerWidth,
+          height: rightDangerHeight,
+          backgroundColor: "rgba(245, 158, 11, 0.20)",
+          borderLeft: "2px dashed #F59E0B",
+          borderTop: "2px dashed #F59E0B",
+          borderBottom: "2px dashed #F59E0B",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontFamily: FONTS.mono,
+          fontSize: 18,
+          color: "#FCD34D",
+          writingMode: "vertical-rl",
+          textOrientation: "mixed",
+        }}
+      >
+        RIGHT 15% UI BUTTONS
+      </div>
+
       {/* Inner safe box */}
       <div
         style={{
@@ -64,8 +93,8 @@ export const SafeAreaGuide: React.FC<SafeAreaGuideProps> = ({ visible }) => {
           top: SAFE_AREA.top,
           bottom: SAFE_AREA.bottom,
           left: SAFE_AREA.horizontal,
-          right: SAFE_AREA.horizontal,
-          border: "2px dashed rgba(34, 197, 94, 0.8)",
+          right: rightDangerWidth + 8,
+          border: "2px dashed rgba(34, 197, 94, 0.85)",
         }}
       />
     </AbsoluteFill>

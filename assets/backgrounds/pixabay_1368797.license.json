@@ -1,0 +1,33 @@
+{
+  "provider": "Pixabay",
+  "image_id": "1368797",
+  "page_url": "https://pixabay.com/photos/thunder-lightning-city-panorama-1368797/",
+  "photographer": "Boboshow",
+  "license_name": "Pixabay Content License (free for commercial use; attribution appreciated)",
+  "downloaded_on": "2026-11-30",
+  "sha256": "344dfc5b706d012921d09bc0ecb92f1b4e0a6c31f16431eece0e80cbacb6cde6",
+  "width": 1280,
+  "height": 480,
+  "theme_tags": [
+    "bolts",
+    "city",
+    "city skyline",
+    "cityscape",
+    "clouds",
+    "lightning",
+    "lightning bolts",
+    "lightning storm",
+    "nature",
+    "night",
+    "panorama",
+    "panoramic",
+    "rainstorm",
+    "skyline",
+    "storm",
+    "stormy weather",
+    "thunder",
+    "thunderstorm",
+    "town",
+    "townscape"
+  ]
+}

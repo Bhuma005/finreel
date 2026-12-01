@@ -14,7 +14,7 @@ export interface BarChartProps {
   caption?: string;
 }
 
-const MAX_BAR_HEIGHT_PX = 160;
+const MAX_BAR_HEIGHT_PX = 280;
 
 export const BarChart: React.FC<BarChartProps> = ({ items, caption }) => {
   const frame = useCurrentFrame();
@@ -22,23 +22,23 @@ export const BarChart: React.FC<BarChartProps> = ({ items, caption }) => {
   const maxVal = Math.max(1, ...items.map((i) => i.value));
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
       <div
         style={{
           display: "flex",
           alignItems: "flex-end",
           justifyContent: "space-around",
-          gap: 28,
-          paddingTop: 12,
-          borderBottom: `2px solid ${PALETTE.creamMuted}`,
-          paddingBottom: 14,
+          gap: 32,
+          paddingTop: 16,
+          borderBottom: `3px solid ${PALETTE.creamMuted}`,
+          paddingBottom: 20,
         }}
       >
         {items.map((item, idx) => {
           const growth = spring({
-            frame: Math.max(0, frame - idx * 4),
+            frame: Math.max(0, frame - idx * 2),
             fps,
-            config: { damping: 16, stiffness: 120 },
+            config: { damping: 22, stiffness: 260 },
           });
           const barPx = Math.round((item.value / maxVal) * MAX_BAR_HEIGHT_PX * growth);
 
@@ -50,25 +50,25 @@ export const BarChart: React.FC<BarChartProps> = ({ items, caption }) => {
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center",
-                gap: 10,
+                gap: 14,
               }}
             >
               <div
                 style={{
-                  height: MAX_BAR_HEIGHT_PX + 40,
+                  height: MAX_BAR_HEIGHT_PX + 70,
                   width: "100%",
                   display: "flex",
                   flexDirection: "column",
                   justifyContent: "flex-end",
                   alignItems: "center",
-                  gap: 8,
+                  gap: 12,
                 }}
               >
                 <span
                   style={{
                     fontFamily: FONTS.mono,
-                    fontSize: 33,
-                    fontWeight: 700,
+                    fontSize: 52,
+                    fontWeight: 900,
                     color: item.highlight ? PALETTE.coral : PALETTE.nearBlack,
                   }}
                 >
@@ -76,9 +76,9 @@ export const BarChart: React.FC<BarChartProps> = ({ items, caption }) => {
                 </span>
                 <div
                   style={{
-                    width: "68%",
+                    width: "70%",
                     height: barPx,
-                    borderRadius: "16px 16px 6px 6px",
+                    borderRadius: "20px 20px 8px 8px",
                     backgroundColor: item.highlight ? PALETTE.coral : PALETTE.mutedBar,
                   }}
                 />
@@ -86,8 +86,8 @@ export const BarChart: React.FC<BarChartProps> = ({ items, caption }) => {
               <span
                 style={{
                   fontFamily: FONTS.sans,
-                  fontSize: 32,
-                  fontWeight: 700,
+                  fontSize: 44,
+                  fontWeight: 800,
                   color: PALETTE.mutedText,
                 }}
               >

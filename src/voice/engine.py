@@ -133,6 +133,94 @@ class IndicF5Engine(VoiceEngine):
         return float(len(normalized)) / float(EXPECTED_SAMPLE_RATE)
 
 
+class IndicTinyTtsEngine(VoiceEngine):
+    """Fast CPU-only Telugu TTS engine using sulabhkatiyar/indic-tiny-tts-telugu (male/female)."""
+
+    REPO_ID = "sulabhkatiyar/indic-tiny-tts-telugu"
+
+    def __init__(
+        self,
+        model_dir: Path | str = "models/indic-tiny-tts-telugu",
+        cache_dir: Path | str = "caches/voice_tiny",
+        voice: str = "male",
+        speed: float = 1.0,
+        seed: int = 0,
+        pause_seconds: float = 0.20,
+        max_sentences_per_chunk: int = 1,
+        target_rms: float = 0.1,
+    ) -> None:
+        import sys
+
+        self.model_dir = Path(model_dir)
+        if not self.model_dir.is_dir():
+            from huggingface_hub import snapshot_download
+
+            snapshot_download(
+                self.REPO_ID,
+                local_dir=str(self.model_dir),
+                ignore_patterns=["onnx/*", "samples/*"],
+            )
+
+        if str(self.model_dir) not in sys.path:
+            sys.path.insert(0, str(self.model_dir))
+        from indic_tiny_tts import TinyTTS
+
+        self.tts = TinyTTS.from_pretrained(str(self.model_dir), device="cpu")
+        self.voice = voice
+        self.speed = speed
+        self.seed = seed
+        self.pause_seconds = pause_seconds
+        self.max_sentences_per_chunk = max_sentences_per_chunk
+        self.target_rms = target_rms
+        self.cache = ChunkAudioCache(cache_dir=cache_dir)
+
+    def synthesize(self, text: str, out_path: Path | str) -> float:
+        chunks = split_into_chunks(text, max_sentences=self.max_sentences_per_chunk)
+        if not chunks:
+            raise ValueError("Cannot synthesize empty text.")
+
+        settings = {
+            "repo_id": self.REPO_ID,
+            "voice": self.voice,
+            "speed": self.speed,
+            "seed": self.seed,
+            "sample_rate": EXPECTED_SAMPLE_RATE,
+        }
+        ref_sig = f"{self.REPO_ID}:{self.voice}:{self.speed}:{self.seed}".encode("utf-8")
+
+        audio_parts: list[np.ndarray] = []
+        for chunk in chunks:
+            key = compute_chunk_hash(
+                text=chunk,
+                ref_audio_bytes=ref_sig,
+                ref_text=self.voice,
+                settings=settings,
+            )
+            cached = self.cache.get(key)
+            if cached is not None:
+                audio_parts.append(cached)
+                continue
+
+            arr = np.asarray(
+                self.tts.synthesize(chunk, voice=self.voice, speed=self.speed, seed=self.seed),
+                dtype=np.float32,
+            )
+            self.cache.put(key, arr, sample_rate=EXPECTED_SAMPLE_RATE)
+            audio_parts.append(arr)
+
+        combined = join_chunks_with_pauses(
+            audio_parts,
+            sample_rate=EXPECTED_SAMPLE_RATE,
+            pause_seconds=self.pause_seconds,
+        )
+        normalized = normalize_loudness(combined, target_rms=self.target_rms)
+
+        out = Path(out_path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        sf.write(str(out), normalized, samplerate=EXPECTED_SAMPLE_RATE)
+        return float(len(normalized)) / float(EXPECTED_SAMPLE_RATE)
+
+
 class AzureEngine(VoiceEngine):
     """Stub for future Azure Speech fallback behind the same VoiceEngine interface."""
 
