@@ -10,9 +10,16 @@ BeatName = Literal["hook", "problem", "concept", "example", "cta"]
 ComponentName = Literal[
     "BigNumber",
     "BarChart",
+    "LineChart",
     "Comparison",
     "Checklist",
     "Timeline",
+    "MythFact",
+    "CalculatorPanel",
+    "FlowDiagram",
+    "StepList",
+    "MoneyStack",
+    "ProgressRing",
     "FullScreenCard",
 ]
 

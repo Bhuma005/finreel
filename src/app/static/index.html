@@ -289,15 +289,15 @@
       <div>
         <label>Caption Style</label>
         <div class="chips" id="capStyleChips">
-          <button type="button" class="chip active" style="border-color:var(--accent);color:var(--accent);" data-cs="classic-pill" onclick="setCaptionStyle('classic-pill')">Classic Pill</button>
+          <button type="button" class="chip" data-cs="classic-pill" onclick="setCaptionStyle('classic-pill')">Classic Pill</button>
           <button type="button" class="chip" data-cs="karaoke-box" onclick="setCaptionStyle('karaoke-box')">Karaoke Box</button>
-          <button type="button" class="chip" data-cs="bold-stroke" onclick="setCaptionStyle('bold-stroke')">Bold Stroke</button>
+          <button type="button" class="chip active" style="border-color:var(--accent);color:var(--accent);" data-cs="bold-stroke" onclick="setCaptionStyle('bold-stroke')">Bold Stroke</button>
           <button type="button" class="chip" data-cs="neon-glow" onclick="setCaptionStyle('neon-glow')">Neon Glow</button>
           <button type="button" class="chip" data-cs="minimal-editorial" onclick="setCaptionStyle('minimal-editorial')">Minimal</button>
           <button type="button" class="chip" data-cs="yellow-bar" onclick="setCaptionStyle('yellow-bar')">Yellow Bar</button>
         </div>
         <div id="capStylePreview" style="margin-top:8px;padding:12px;border-radius:10px;background:linear-gradient(135deg,#181b24,#252b3b);display:flex;justify-content:center;align-items:center;min-height:54px;"></div>
-        <input type="hidden" id="captionStyle" value="classic-pill" />
+        <input type="hidden" id="captionStyle" value="bold-stroke" />
       </div>
 
       <div>
@@ -486,7 +486,7 @@
       </div>
       <label for="channelName">Channel Handle (Watermark)</label>
       <input type="text" id="channelName" placeholder="@FinReelTelugu" />
-      <label for="disclaimerText" style="margin-top:12px;">End Disclaimer Text</label>
+      <label for="disclaimerText" style="margin-top:12px;">Watermark Disclaimer Text (All Frames)</label>
       <input type="text" id="disclaimerText" placeholder="Educational only, not investment advice" />
       <label for="geminiKey" style="margin-top:12px;">Gemini API Key (saved to local .env)</label>
       <input type="password" id="geminiKey" placeholder="Leave blank to keep current key" style="width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:9px 11px;font:inherit;font-size:13px;" />

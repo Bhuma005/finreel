@@ -940,7 +940,7 @@ export const SyncedReel: React.FC<SyncedReelProps> = ({
   audioSrc,
   beats,
   captionLanguage = "en",
-  captionStyle = "classic-pill",
+  captionStyle = "bold-stroke",
   headlineLanguage = "en",
   aspectRatio = "9:16",
   cardScale = 1.0,

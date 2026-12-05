@@ -28,7 +28,7 @@ export const Captions: React.FC<CaptionsProps> = ({
   cues,
   theme,
   language = "en",
-  captionStyle = "classic-pill",
+  captionStyle = "bold-stroke",
 }) => {
   const frame = useCurrentFrame();
   const active = cues.find((c) => frame >= c.startFrame && frame < c.endFrame);

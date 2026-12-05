@@ -258,7 +258,7 @@ Return ONLY a valid JSON object matching this exact structure:
       "beat": "hook",
       "english_text": "Spoken English narration for this story beat.",
       "english_caption": "2-4 word caption",
-      "component": "FullScreenCard | Timeline | Checklist | Comparison | BigNumber | BarChart | LineChart | MythFact",
+      "component": "FullScreenCard | Timeline | Checklist | Comparison | BigNumber | BarChart | LineChart | MythFact | CalculatorPanel | FlowDiagram",
       "component_data": { ... }
     }
   ],
@@ -274,7 +274,7 @@ Rules:
 - Write a UNIQUE, curiosity-driven hook in scene 1 (<= 12 words, with a specific number or intriguing question) and 3 distinct hook_options.
 - Total English words across all 5 scenes: 115-155 words (fits ~50-60 seconds / 1-minute reel).
 - Keep ALL key plot events, characters, numbers, and the exact moral from the user's story. Do NOT invent unrelated ₹200 examples.
-- Include at least 2 motion-graph / diagram / formula components (BarChart, LineChart, Comparison, Timeline, or MythFact) matched to the story's numbers, contrast, and core financial formula/lesson!
+- Include at least 2 motion-graph / diagram / formula components (BarChart, LineChart, Comparison, Timeline, MythFact, CalculatorPanel, or FlowDiagram) matched to the story's numbers, contrast, and core financial formula/lesson!
 - Use concrete component_data:
   - FullScreenCard: {"text": "1-sentence story point"}
   - Timeline: {"steps": [{"marker": "Day 1", "text": "..."}, {"marker": "Year 1", "text": "..."}]}
@@ -284,6 +284,8 @@ Rules:
   - BarChart: {"items": [{"label": "Yr 1", "value": 100, "displayValue": "100%"}, {"label": "Yr 5", "value": 74, "displayValue": "74%", "highlight": true}], "caption": "..."}
   - LineChart: {"points": [{"year": "Yr 1", "value": 10, "display": "1x"}, {"year": "Yr 5", "value": 25, "display": "2.5x"}], "caption": "..."}
   - MythFact: {"myth": "...", "fact": "..."}
+  - CalculatorPanel: {"inputs": [{"label": "Seed", "value": "₹500"}, {"label": "Action", "value": "Tool + Skill"}], "resultLabel": "Monthly", "resultValue": 5000, "resultPrefix": "₹", "assumption": "..."}
+  - FlowDiagram: {"nodes": [{"label": "₹500", "sub": "Seed"}, {"label": "Toolkit", "sub": "Skill"}, {"label": "Income", "sub": "Steady", "highlight": true}]}
 """
 
 

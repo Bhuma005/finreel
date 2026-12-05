@@ -182,9 +182,12 @@ class GeminiAdapter(LLMAdapter):
     provider_name = "gemini"
     FALLBACK_MODELS = (
         "gemini-3.5-flash",
+        "gemini-2.5-flash",
         "gemini-3.8-flash",
         "gemini-3.1-flash-lite",
+        "gemini-2.5-flash-lite",
         "gemini-flash-latest",
+        "gemini-flash-lite-latest",
     )
 
     def __init__(
@@ -247,8 +250,8 @@ class GeminiAdapter(LLMAdapter):
                 continue
             except RuntimeError as exc:
                 last_err = exc
-                msg = str(exc)
-                if "HTTP 503" in msg or "HTTP 404" in msg or "timed out" in msg:
+                msg = str(exc).lower()
+                if "http 503" in msg or "http 404" in msg or "timed out" in msg or "timeout" in msg or "network error" in msg:
                     continue
                 raise
 

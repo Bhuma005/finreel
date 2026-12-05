@@ -135,30 +135,40 @@ export const StoryVisualCard: React.FC<StoryVisualCardProps> = ({
       <div
         style={{
           position: "relative",
-          borderRadius: 24,
+          borderRadius: 26,
           backgroundColor: meta.bg,
-          padding: imageSrc ? "14px" : "24px 20px",
+          padding: imageSrc ? "16px" : "32px 24px",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
           justifyContent: imageSrc ? "flex-start" : "center",
-          minHeight: imageSrc ? (gallery.length > 0 ? 270 : 320) : 210,
+          minHeight: imageSrc ? (gallery.length > 0 ? 340 : 460) : 300,
           overflow: "hidden",
           border: `2px solid ${meta.accent}55`,
         }}
       >
         {imageSrc ? (
-          <Img
-            src={staticFile(imageSrc)}
-            style={{
-              position: "absolute",
-              inset: 0,
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              transform: `scale(${kenBurnsScale}) translateX(${kenBurnsX}px)`,
-            }}
-          />
+          <>
+            <Img
+              src={staticFile(imageSrc)}
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                objectFit: "cover",
+                transform: `scale(${kenBurnsScale}) translateX(${kenBurnsX}px)`,
+              }}
+            />
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                background: "linear-gradient(180deg, rgba(11,13,18,0.18) 0%, rgba(11,13,18,0.05) 55%, rgba(11,13,18,0.78) 100%)",
+                pointerEvents: "none",
+              }}
+            />
+          </>
         ) : null}
         <div
           style={{
@@ -197,7 +207,7 @@ export const StoryVisualCard: React.FC<StoryVisualCardProps> = ({
               style={{
                 borderRadius: 16,
                 overflow: "hidden",
-                height: 132,
+                height: 150,
                 border: `2px solid ${meta.accent}44`,
                 backgroundColor: meta.bg,
               }}
@@ -218,50 +228,16 @@ export const StoryVisualCard: React.FC<StoryVisualCardProps> = ({
       <div
         style={{
           fontFamily: FONTS.sans,
-          fontSize: 36,
+          fontSize: 38,
           fontWeight: 900,
           color: PALETTE.nearBlack,
           lineHeight: 1.15,
+          textAlign: "center",
+          padding: "4px 8px",
         }}
       >
         {headline}
       </div>
-      <div
-        style={{
-          fontFamily: FONTS.sans,
-          fontSize: 27,
-          fontWeight: 600,
-          color: PALETTE.mutedText,
-          lineHeight: 1.32,
-        }}
-      >
-        {detail}
-      </div>
-      {keyPoints && keyPoints.length > 0 ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 4 }}>
-          {keyPoints.slice(0, 3).map((pt, i) => (
-            <div
-              key={i}
-              style={{
-                display: "flex",
-                alignItems: "flex-start",
-                gap: 10,
-                fontFamily: FONTS.sans,
-                fontSize: 23,
-                fontWeight: 700,
-                color: PALETTE.nearBlack,
-                backgroundColor: `${meta.accent}14`,
-                borderLeft: `4px solid ${meta.accent}`,
-                padding: "8px 12px",
-                borderRadius: 10,
-                lineHeight: 1.25,
-              }}
-            >
-              <span>{pt}</span>
-            </div>
-          ))}
-        </div>
-      ) : null}
     </div>
   );
 };

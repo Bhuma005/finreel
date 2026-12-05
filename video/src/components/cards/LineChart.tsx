@@ -19,7 +19,7 @@ export const LineChart: React.FC<LineChartProps> = ({ points, caption }) => {
 
   const w = 820;
   const h = 240;
-  const padX = 68;
+  const padX = 115;
   const padY = 44;
   const maxVal = Math.max(1, ...points.map((p) => p.value));
 
@@ -71,7 +71,7 @@ export const LineChart: React.FC<LineChartProps> = ({ points, caption }) => {
                 textAnchor="middle"
                 fill={PALETTE.nearBlack}
                 fontFamily={FONTS.mono}
-                fontSize="38"
+                fontSize={c.display.length > 7 ? "28" : "36"}
                 fontWeight="800"
               >
                 {c.display}

@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import os
 import re
 from pathlib import Path
 from typing import Any
+
+
+def _stable_hash(text: str, length: int = 8) -> str:
+    """Return a deterministic short hex digest across Python process restarts."""
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:length]
 
 import httpx
 
@@ -82,8 +88,12 @@ def _has_word(text_low: str, keyword: str) -> bool:
 
 
 def _extract_number_for_motion(text: str) -> tuple[int, str] | None:
-    """Extract a concrete numeric value (e.g. '12k', '₹100', '10 lakh') for animated motion cards."""
-    m = re.search(r"(?:₹\s*)?(\d+(?:,\d+)*(?:\.\d+)?)\s*(k|lakh|lakhs|crore|crores|%)?", text, re.I)
+    """Extract a concrete numeric value (preferring ₹ or % amounts over bare day/year counts)."""
+    m = re.search(r"₹\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*(k|lakh|lakhs|crore|crores)?", text, re.I)
+    if not m:
+        m = re.search(r"(\d+(?:,\d+)*(?:\.\d+)?)\s*(k|lakh|lakhs|crore|crores|%)", text, re.I)
+    if not m:
+        m = re.search(r"(?:₹\s*)?(\d+(?:,\d+)*(?:\.\d+)?)\s*(k|lakh|lakhs|crore|crores|%)?", text, re.I)
     if not m:
         return None
     raw = float(m.group(1).replace(",", ""))
@@ -126,48 +136,53 @@ def build_motion_card_for_sentence(
             "prefix": prefix,
             "suffix": "%" if prefix == "" and "%" in english_text else "",
             "label": caption,
-            "sublabel": english_text.strip(),
+            "sublabel": " ".join(english_text.strip().split()[:6]),
         }
 
     low = english_text.lower()
     if any(k in low for k in ("inflation", "vanish", "purchas", "steal", "erode", "cost", "skyrocket")):
         return "BarChart", {
             "items": [
-                {"label": "Yr 1", "value": 100, "displayValue": "100%"},
-                {"label": "Yr 5", "value": 74, "displayValue": "74%"},
-                {"label": "Yr 10", "value": 54, "displayValue": "54%", "highlight": True},
+                {"label": "Year 1", "value": 100, "displayValue": "100%"},
+                {"label": "Year 5", "value": 74, "displayValue": "74%"},
+                {"label": "Year 10", "value": 54, "displayValue": "54%", "highlight": True},
             ],
             "caption": caption,
         }
     if any(k in low for k in ("invest", "compound", "grow", "wealth", "millionaire", "crore", "journey")):
         return "LineChart", {
             "points": [
-                {"year": "Yr 1", "value": 10, "display": "1×"},
-                {"year": "Yr 5", "value": 24, "display": "2.4×"},
-                {"year": "Yr 10", "value": 56, "display": "5.6×"},
+                {"year": "Year 1", "value": 10, "display": "1×"},
+                {"year": "Year 5", "value": 24, "display": "2.4×"},
+                {"year": "Year 10", "value": 56, "display": "5.6×"},
             ],
             "caption": caption,
         }
     if any(k in low for k in ("judge", "reject", "laugh", "appear", "clothes", "invisible", "pretend")):
         return "MythFact", {
-            "myth": "Lifestyle & clothes show real wealth",
-            "fact": caption if len(caption) > 12 else "True wealth is often invisible",
+            "myth": "Spending shows real wealth",
+            "fact": caption if len(caption) > 12 else "True wealth is built quietly",
         }
 
-    words = [w.strip(".,!?\"'") for w in english_text.split() if len(w.strip(".,!?\"'")) > 2]
-    if variant_idx % 2 == 0:
-        return "FlowDiagram", {
-            "nodes": [
-                {"label": beat.upper(), "sub": " ".join(words[:4]) or caption},
-                {"label": "Key Detail", "sub": " ".join(words[4:8]) or "Think Ahead"},
-                {"label": "Takeaway", "sub": caption, "highlight": True},
-            ]
+    clauses = _extract_clause_points(english_text)
+    if len(clauses) >= 2 and variant_idx % 2 == 0:
+        return "StepList", {
+            "steps": [{"num": str(idx + 1), "title": " ".join(c.split()[:6])} for idx, c in enumerate(clauses[:3])],
+        }
+    if num_info:
+        val, prefix = num_info
+        return "BigNumber", {
+            "value": val,
+            "prefix": prefix,
+            "suffix": "%" if prefix == "" and "%" in english_text else "",
+            "label": caption,
+            "sublabel": " ".join((clauses[0] if clauses else caption).split()[:6]),
         }
     pct = 85 if beat in ("cta", "example") else 65
     return "ProgressRing", {
         "percent": pct,
         "label": caption,
-        "sublabel": english_text.strip(),
+        "sublabel": " ".join((clauses[0] if clauses else caption).split()[:6]),
     }
 
 
@@ -185,7 +200,7 @@ def extract_unique_story_visuals(
     cards: list[tuple[str, dict[str, Any], str]] = []
 
     for kws, theme, head, detail, prompt in SUBJECT_RULES:
-        slug = f"{theme}_{abs(hash(head)) % 10000}"
+        slug = f"{theme}_{_stable_hash(head, 6)}"
         if any(_has_word(low, k) for k in kws) and head not in used:
             used.add(head)
             cards.append(
@@ -206,7 +221,7 @@ def extract_unique_story_visuals(
     # Always include a script-matched online photo card when no static rule matched
     if not cards:
         q = build_image_query_from_sentence(english_text, caption)
-        slug = f"online_{abs(hash(q)) % 100000}"
+        slug = f"online_{_stable_hash(q, 8)}"
         if q not in used:
             used.add(q)
             cards.append(
@@ -265,7 +280,7 @@ def build_script_matched_visuals(
                 "headline": caption,
                 "detail": english_text.strip(),
                 "keyPoints": clauses,
-                "imageSlug": f"bulk_{abs(hash(primary_q + beat)) % 100000}",
+                "imageSlug": f"bulk_{_stable_hash(primary_q + beat, 8)}",
                 "imageQuery": primary_q,
                 "imageQueries": queries,
             },
@@ -289,7 +304,7 @@ def build_script_matched_visuals(
                     "headline": clauses[1] if len(clauses) > 1 else caption,
                     "detail": english_text.strip(),
                     "keyPoints": clauses,
-                    "imageSlug": f"bulk_{abs(hash(sec_q + english_text[:20])) % 100000}",
+                    "imageSlug": f"bulk_{_stable_hash(sec_q + english_text[:20], 8)}",
                     "imageQuery": sec_q,
                     "imageQueries": list(reversed(queries)),
                 },

@@ -96,7 +96,7 @@ def _normalize_card_for_remotion(
             "prefix": prefix,
             "suffix": str(data.get("suffix", "")),
             "label": str(data.get("label") or caption),
-            "sublabel": str(data.get("sublabel") or english_text[:80]),
+            "sublabel": " ".join(str(data.get("sublabel") or english_text).split()[:6]),
         }
 
     if component == "BarChart" and "items" not in data:
@@ -152,6 +152,79 @@ def _normalize_card_for_remotion(
         if not items:
             items = [caption, english_text[:60] or caption]
         return "Checklist", {"items": items}
+
+    if component == "LineChart":
+        pts_in = list(data.get("points") or [])
+        norm_pts = []
+        for idx, pt in enumerate(pts_in):
+            if isinstance(pt, dict):
+                val = pt.get("value", 0)
+                try:
+                    num = float(val)
+                except (TypeError, ValueError):
+                    num = 0.0
+                norm_pts.append(
+                    {
+                        "year": str(pt.get("year") or pt.get("label") or f"Step {idx + 1}"),
+                        "value": num,
+                        "display": str(pt.get("display") or pt.get("displayValue") or num),
+                    }
+                )
+        if not norm_pts:
+            norm_pts = [
+                {"year": "Start", "value": 10, "display": "1x"},
+                {"year": "End", "value": 30, "display": "3x"},
+            ]
+        return "LineChart", {"points": norm_pts, "caption": str(data.get("caption") or caption)}
+
+    if component == "MythFact":
+        return "MythFact", {
+            "myth": str(data.get("myth") or caption),
+            "fact": str(data.get("fact") or english_text[:100] or caption),
+        }
+
+    if component == "CalculatorPanel":
+        inputs = list(data.get("inputs") or [{"label": "Input", "value": caption}])
+        try:
+            res_val = float(data.get("resultValue", 0))
+            res_val = int(res_val) if res_val.is_integer() else res_val
+        except (TypeError, ValueError):
+            res_val = 0
+        return "CalculatorPanel", {
+            "inputs": inputs[:3],
+            "resultLabel": str(data.get("resultLabel") or "Result"),
+            "resultValue": res_val,
+            "resultPrefix": str(data.get("resultPrefix", "₹")),
+            "assumption": str(data.get("assumption") or caption),
+        }
+
+    if component == "FlowDiagram":
+        nodes = list(data.get("nodes") or [])
+        if not nodes:
+            nodes = [
+                {"label": beat.upper(), "sub": caption},
+                {"label": "Result", "sub": english_text[:36] or caption, "highlight": True},
+            ]
+        return "FlowDiagram", {"nodes": nodes[:4]}
+
+    if component == "StepList":
+        raw_steps = list(data.get("steps") or [])
+        norm_steps = []
+        for idx, st in enumerate(raw_steps[:4]):
+            if isinstance(st, dict):
+                raw_t = str(st.get("title") or st.get("text") or caption)
+                norm_steps.append(
+                    {
+                        "num": str(st.get("num") or idx + 1),
+                        "title": " ".join(raw_t.split()[:6]),
+                        "detail": str(st.get("detail") or ""),
+                    }
+                )
+            elif str(st).strip():
+                norm_steps.append({"num": str(idx + 1), "title": " ".join(str(st).strip().split()[:6])})
+        if not norm_steps:
+            norm_steps = [{"num": "1", "title": caption}]
+        return "StepList", {"steps": norm_steps}
 
     return component, data
 
@@ -210,6 +283,16 @@ def _split_sentences(text: str) -> list[str]:
     return parts or [text.strip()]
 
 
+def _short_sub_caption(en_part: str, fallback: str) -> str:
+    """Extract a crisp 3-6 word caption from a spoken English sub-sentence."""
+    words = [w for w in en_part.strip().split() if w]
+    if not words:
+        return fallback
+    if len(words) <= 6:
+        return " ".join(words).rstrip(".,!?;:")
+    return " ".join(words[:5]).rstrip(".,!?;:") + "…"
+
+
 def storyboard_to_sentence_specs(sb: Any) -> list[Any]:
     """Convert Storyboard into sentence-level SentenceSpecs (~3s opening photo, exact voice-to-visual sync)."""
     from src.pipeline.sync import SentenceSpec
@@ -246,15 +329,19 @@ def storyboard_to_sentence_specs(sb: Any) -> list[Any]:
                 en_sents = en_sents[: n_pairs - 1] + [" ".join(en_sents[n_pairs - 1 :])]
             for p_idx, (te_part, en_part) in enumerate(zip(te_sents, en_sents)):
                 is_first_overall = i == 0 and p_idx == 0
+                sub_cap = _short_sub_caption(en_part, s.english_caption)
                 if p_idx == 0:
-                    p_comp, p_data, p_cap = comp, data, s.english_caption
-                else:
-                    sub_vars = build_script_matched_visuals(en_part, s.english_caption, s.beat, used_queries=used_themes)
+                    p_comp, p_data, p_cap = comp, data, sub_cap
+                elif p_idx == 1:
+                    sub_vars = build_script_matched_visuals(en_part, sub_cap, s.beat, used_queries=used_themes)
                     if sub_vars:
                         p_comp, p_data, p_cap = sub_vars[0]
                     else:
-                        p_comp, p_data = build_motion_card_for_sentence(en_part, s.english_caption, s.beat, variant_idx=p_idx)
-                        p_cap = s.english_caption
+                        p_comp, p_data = build_motion_card_for_sentence(en_part, sub_cap, s.beat, variant_idx=p_idx)
+                        p_cap = sub_cap
+                else:
+                    p_comp, p_data = build_motion_card_for_sentence(en_part, sub_cap, s.beat, variant_idx=p_idx)
+                    p_cap = sub_cap
                 specs.append(
                     SentenceSpec(
                         sentence_id=f"{s.id}_{p_idx + 1}",
@@ -536,58 +623,34 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
                     meta["bg_attribution"] = f"Image by {winner.entry.photographer} on Pixabay ({winner.entry.page_url})"
         (job_dir / "cutout_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
-        # Fetch bulk script-matched online images via Openverse (CC0/CC-BY/PDM) with local library fallback
+        # Generate story-matched AI illustrations (Gemini) with curated local finance photo fallback
         sync_path = job_dir / "sync.json"
         if sync_path.is_file():
-            from src.vision.online_images import (
-                build_image_queries_for_sentence,
-                fetch_online_image_batch,
-            )
-            from src.vision.product_images import find_library_photo_for_theme
+            from src.vision.product_images import find_library_photo_for_theme, generate_product_image
 
             sync_data = json.loads(sync_path.read_text(encoding="utf-8"))
             updated_sync = False
             online_credits: list[str] = []
-            used_online_urls: set[str] = set()
-            cache_dir = repo_root / "caches" / "online_images"
+            cache_dir = repo_root / "caches" / "product_images"
             for b in sync_data.get("beats", []):
                 if b.get("component") == "StoryVisualCard":
                     bdata = b.get("data") or {}
                     slug = str(bdata.get("imageSlug") or bdata.get("theme") or "scene")
-                    queries = list(bdata.get("imageQueries") or [])
-                    if not queries:
-                        primary_q = bdata.get("imageQuery")
-                        queries = (
-                            [str(primary_q)]
-                            if primary_q
-                            else build_image_queries_for_sentence(
-                                str(bdata.get("detail", "")), str(bdata.get("headline", "")), count=3
-                            )
-                        )
+                    headline = str(bdata.get("headline") or b.get("caption") or "Finance Story")
+                    detail = str(bdata.get("detail") or headline)
+                    prompt = str(
+                        bdata.get("imagePrompt")
+                        or f"Clean editorial 2D/3D illustration for an Indian personal finance story: {headline}. {detail[:120]}. Minimal, modern, high-contrast, no text."
+                    )
                     fetched_paths: list[Path] = []
-                    for q_idx, q in enumerate(queries[:3]):
-                        batch = fetch_online_image_batch(
-                            str(q),
-                            f"{slug}_q{q_idx}",
-                            count=2 if q_idx == 0 else 1,
-                            cache_dir=cache_dir,
-                            exclude_urls=used_online_urls,
-                        )
-                        for gen_p, lic_p in batch:
-                            if gen_p.is_file():
-                                fetched_paths.append(gen_p)
-                            if lic_p.is_file():
-                                lic_meta = json.loads(lic_p.read_text(encoding="utf-8"))
-                                if lic_meta.get("page_url"):
-                                    used_online_urls.add(str(lic_meta["page_url"]))
-                                if lic_meta.get("attribution"):
-                                    online_credits.append(str(lic_meta["attribution"]))
-                        if len(fetched_paths) >= 4:
-                            break
+                    ai_img = generate_product_image(prompt, slug, cache_dir=cache_dir)
+                    if ai_img is not None and ai_img.is_file():
+                        fetched_paths.append(ai_img)
+                        online_credits.append(f"AI Illustration ({headline})")
                     if not fetched_paths:
                         fallback_p = find_library_photo_for_theme(
                             str(bdata.get("theme", "savings")),
-                            str(bdata.get("headline", "")),
+                            headline,
                             library_dir=repo_root / "assets" / "backgrounds",
                         )
                         if fallback_p is not None and fallback_p.is_file():

@@ -448,11 +448,12 @@ def synthesize_synced_reel(
                 if p_idx == 0:
                     comp, data, cap = spec.component, spec.data, spec.caption
                 elif spec.split_variants and (p_idx - 1) < len(spec.split_variants):
-                    comp, data, cap = spec.split_variants[p_idx - 1]
+                    comp, data, _ = spec.split_variants[p_idx - 1]
+                    cap = spec.caption
                 elif p_idx == 1 and spec.split_component:
                     comp = spec.split_component
                     data = spec.split_data or spec.data
-                    cap = spec.split_caption or spec.caption
+                    cap = spec.caption
                 else:
                     comp = "TermCard" if spec.component != "TermCard" else "Checklist"
                     data = (
@@ -460,7 +461,7 @@ def synthesize_synced_reel(
                         if comp == "TermCard"
                         else {"items": [spec.caption, spec.header]}
                     )
-                    cap = spec.split_caption or spec.caption
+                    cap = spec.caption
 
                 sub_scene_mode: SceneMode = (
                     "visual"
