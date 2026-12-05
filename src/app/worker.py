@@ -457,7 +457,9 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
         tracks, _ = load_licensed_library(music_dir)
         music_choice = (job.get("music_choice") or "auto").strip()
         selected_music = None
-        if music_choice and music_choice != "auto":
+        if music_choice.lower() == "none":
+            selected_music = None
+        elif music_choice and music_choice != "auto":
             selected_music = next(
                 (t for t in tracks if t.audio_path.name == music_choice or t.title == music_choice),
                 None,
@@ -470,7 +472,7 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
                     selected_music = SimpleNamespace(
                         audio_path=direct_m, bpm=95.0, title=direct_m.stem, source_url=""
                     )
-        if selected_music is None:
+        if selected_music is None and music_choice.lower() != "none":
             selected_music = next(
                 (t for t in tracks if "691837" in t.source_url or t.title == "Easy Going Music Loop"),
                 None,
@@ -592,7 +594,9 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
         meta: dict[str, Any] = {"face_box": face_box, "bg_attribution": ""}
         bg_choice = (job.get("background_choice") or "auto").strip()
         custom_bg = next(iter(list(job_dir.glob("bg_custom.*"))), None)
-        if bg_choice == "custom" and custom_bg is not None and custom_bg.is_file():
+        if bg_choice.lower() == "none":
+            meta["bg_attribution"] = "None (clean gradient)"
+        elif bg_choice == "custom" and custom_bg is not None and custom_bg.is_file():
             shutil.copy2(custom_bg, job_dir / "bg_photo.jpg")
             meta["bg_attribution"] = "Custom uploaded background"
         elif bg_choice != "auto":
@@ -703,7 +707,7 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             "seed": sync_data.get("motion_seed", 1),
             "durationInFrames": sync_data["total_frames"],
             "captionLanguage": job.get("caption_language") or "en",
-            "captionStyle": job.get("caption_style") or "classic-pill",
+            "captionStyle": job.get("caption_style") or "bold-stroke",
             "headlineLanguage": job.get("headline_language") or "en",
             "aspectRatio": job.get("aspect_ratio") or "9:16",
             "cardScale": float(job.get("card_scale") or 1.0),

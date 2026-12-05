@@ -303,21 +303,23 @@
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <label style="margin:0;">Background</label>
-          <span id="bgStatusLabel" class="muted">Auto: Exact Script Photo</span>
+          <span id="bgStatusLabel" class="muted">None (Clean Gradient)</span>
         </div>
         <div class="chips" style="margin-top:6px;">
-          <button type="button" class="chip" id="bgAutoBtn" style="border-color:var(--accent);color:var(--accent);" onclick="selectBg('auto')">Auto (Exact Online Photo)</button>
+          <button type="button" class="chip" id="bgNoneBtn" style="border-color:var(--accent);color:var(--accent);" onclick="selectBg('none')">None (Clean Gradient)</button>
+          <button type="button" class="chip" id="bgAutoBtn" onclick="selectBg('auto')">Auto (Exact Online Photo)</button>
           <button type="button" class="chip" onclick="document.getElementById('bgFile').click()">Upload Custom BG</button>
         </div>
         <input type="file" id="bgFile" accept="image/*" style="display:none;" onchange="onCustomBgPicked(this.files[0])" />
         <div id="bgThumbStrip" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px;max-height:110px;overflow-y:auto;"></div>
-        <input type="hidden" id="bgChoice" value="auto" />
+        <input type="hidden" id="bgChoice" value="none" />
       </div>
 
       <div>
         <label>Background Music</label>
         <div style="display:flex;gap:8px;align-items:center;">
           <select id="musicChoice" style="flex:1;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:8px 10px;font:inherit;font-size:12px;">
+            <option value="none" selected>None (Voice + SFX Only)</option>
             <option value="auto">Auto (Calm 95 BPM)</option>
           </select>
           <button type="button" class="btn-secondary" onclick="previewSelectedMusic()">▶ Play</button>
@@ -615,15 +617,28 @@ function setCaptionStyle(cs) {
 
 function selectBg(choice) {
   document.getElementById('bgChoice').value = choice;
-  if (choice === 'auto') {
+  const noneBtn = document.getElementById('bgNoneBtn');
+  const autoBtn = document.getElementById('bgAutoBtn');
+  if (choice === 'none') {
+    document.getElementById('bgFile').value = '';
+    document.getElementById('bgStatusLabel').textContent = 'None (Clean Gradient)';
+    noneBtn.style.borderColor = 'var(--accent)';
+    noneBtn.style.color = 'var(--accent)';
+    autoBtn.style.borderColor = 'var(--border)';
+    autoBtn.style.color = 'var(--text)';
+  } else if (choice === 'auto') {
     document.getElementById('bgFile').value = '';
     document.getElementById('bgStatusLabel').textContent = 'Auto: Exact Script Photo';
-    document.getElementById('bgAutoBtn').style.borderColor = 'var(--accent)';
-    document.getElementById('bgAutoBtn').style.color = 'var(--accent)';
+    autoBtn.style.borderColor = 'var(--accent)';
+    autoBtn.style.color = 'var(--accent)';
+    noneBtn.style.borderColor = 'var(--border)';
+    noneBtn.style.color = 'var(--text)';
   } else {
     document.getElementById('bgStatusLabel').textContent = `Selected: ${choice}`;
-    document.getElementById('bgAutoBtn').style.borderColor = 'var(--border)';
-    document.getElementById('bgAutoBtn').style.color = 'var(--text)';
+    noneBtn.style.borderColor = 'var(--border)';
+    noneBtn.style.color = 'var(--text)';
+    autoBtn.style.borderColor = 'var(--border)';
+    autoBtn.style.color = 'var(--text)';
   }
   document.querySelectorAll('#bgThumbStrip img').forEach(im => {
     im.style.borderColor = im.dataset.name === choice ? 'var(--accent)' : 'var(--border)';
@@ -634,6 +649,8 @@ function onCustomBgPicked(file) {
   if (!file) return;
   document.getElementById('bgChoice').value = 'custom';
   document.getElementById('bgStatusLabel').textContent = `Custom: ${file.name}`;
+  document.getElementById('bgNoneBtn').style.borderColor = 'var(--border)';
+  document.getElementById('bgNoneBtn').style.color = 'var(--text)';
   document.getElementById('bgAutoBtn').style.borderColor = 'var(--border)';
   document.getElementById('bgAutoBtn').style.color = 'var(--text)';
   document.querySelectorAll('#bgThumbStrip img').forEach(im => { im.style.borderColor = 'var(--border)'; });
@@ -653,9 +670,9 @@ async function loadMusicLibrary() {
   if (!res || !res.ok) return;
   const data = await res.json();
   const sel = document.getElementById('musicChoice');
-  const cur = sel.value || 'auto';
+  const cur = sel.value || 'none';
   const tracks = data.tracks || [];
-  sel.innerHTML = `<option value="auto">Auto (Calm 95 BPM)</option>` +
+  sel.innerHTML = `<option value="none">None (Voice + SFX Only)</option><option value="auto">Auto (Calm 95 BPM)</option>` +
     tracks.map(t => `<option value="${escapeHtml(t.name)}">${escapeHtml(t.title)}</option>`).join('');
   sel.value = cur;
 }
@@ -663,7 +680,7 @@ async function loadMusicLibrary() {
 function previewSelectedMusic() {
   const sel = document.getElementById('musicChoice').value;
   const aud = document.getElementById('musicPreviewAudio');
-  if (sel === 'auto') return toast('Select a specific track from the dropdown to preview.', true);
+  if (sel === 'auto' || sel === 'none') return toast('Select a specific track from the dropdown to preview.', true);
   aud.src = `/api/music/${encodeURIComponent(sel)}`;
   aud.style.display = 'block';
   aud.play().catch(() => {});

@@ -345,3 +345,29 @@ def test_detect_prompt_mode_and_story_generation() -> None:
     assert len(sb.scenes) == 5
     assert "lottery" in sb.scenes[0].english_text.lower()
 
+
+def test_none_background_and_music_options(tmp_path: Path) -> None:
+    app = create_app(db_path=tmp_path / "jobs.db", outputs_root=tmp_path / "outputs" / "jobs", start_worker=False)
+    client = TestClient(app)
+
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "selectBg('none')" in home.text
+    assert '<option value="none"' in home.text
+
+    res = client.post(
+        "/api/jobs",
+        data={
+            "idea": "₹5,000/mo SIP vs Bank RD for 10 years",
+            "mode": "math",
+            "background_choice": "none",
+            "music_choice": "none",
+        },
+        files={"photo": ("creator.png", _sharp_photo_bytes(), "image/png")},
+    )
+    assert res.status_code == 200
+    job = res.json()["job"]
+    assert job["background_choice"] == "none"
+    assert job["music_choice"] == "none"
+
+
