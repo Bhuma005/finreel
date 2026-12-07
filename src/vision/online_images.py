@@ -3,15 +3,53 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from pathlib import Path
 
 import httpx
 
+logger = logging.getLogger(__name__)
+
 OPENVERSE_API = "https://api.openverse.org/v1/images/"
 USER_AGENT = "FinReelLocalStudio/1.0 (https://github.com/Bhuma005/finreel)"
 
-ALLOWED_LICENSES = {"cc0", "pdm", "by", "by-sa"}
+ALLOWED_LICENSES = {"cc0", "pdm", "by"}
+
+_PEOPLE_LOGO_BLOCKLIST = {
+    "portrait", "headshot", "selfie", "face", "faces", "man", "woman", "people",
+    "person", "human", "couple", "model", "actor", "actress", "ceo", "businessman",
+    "businesswoman", "logo", "logos", "trademark", "brand", "watermark", "emblem",
+}
+
+
+def _has_people_or_logo_metadata(item: dict) -> bool:
+    """Reject Openverse candidates whose title or tags indicate people, portraits, or brand logos."""
+    title = str(item.get("title") or "").lower()
+    raw_tags = item.get("tags") or []
+    tag_text = " ".join(str(t.get("name", t) if isinstance(t, dict) else t).lower() for t in raw_tags)
+    words = set(re.findall(r"[a-z]+", f"{title} {tag_text}"))
+    return bool(words & _PEOPLE_LOGO_BLOCKLIST)
+
+
+def _image_has_face(img_path: Path) -> bool:
+    """Detect whether a downloaded image contains a human face using OpenCV Haar cascades."""
+    try:
+        import cv2
+
+        cascade_path = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
+        if not cascade_path.is_file():
+            return False
+        img = cv2.imread(str(img_path))
+        if img is None:
+            return False
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        detector = cv2.CascadeClassifier(str(cascade_path))
+        faces = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(40, 40))
+        return len(faces) > 0
+    except Exception as exc:
+        logger.debug("Face check skipped for %s: %s", img_path.name, exc)
+        return False
 
 STOPWORDS = {
     "the", "and", "for", "with", "that", "this", "from", "into", "about", "asked",
@@ -167,8 +205,8 @@ def fetch_online_image_batch(
                     continue
                 if page_u:
                     blocked.add(page_u)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Failed reading cached Openverse meta %s: %s", meta_p.name, exc)
             cached.append((img_p, meta_p))
     if len(cached) >= count:
         return cached[:count]
@@ -202,6 +240,8 @@ def fetch_online_image_batch(
                 lic = str(item.get("license", "")).lower()
                 if lic not in ALLOWED_LICENSES:
                     continue
+                if _has_people_or_logo_metadata(item):
+                    continue
                 w = int(item.get("width") or 0)
                 h = int(item.get("height") or 0)
                 if w < 640 or h < 400:
@@ -222,6 +262,9 @@ def fetch_online_image_batch(
                 img_path = out_dir / f"{safe_prefix}_{slot}.jpg"
                 meta_path = out_dir / f"{safe_prefix}_{slot}.license.json"
                 img_path.write_bytes(img_resp.content)
+                if _image_has_face(img_path):
+                    img_path.unlink(missing_ok=True)
+                    continue
                 creator = str(item.get("creator") or "Openverse Contributor").strip()
                 meta = {
                     "provider": "Openverse",
@@ -235,7 +278,8 @@ def fetch_online_image_batch(
                 }
                 meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
                 saved.append((img_path, meta_path))
-    except Exception:
+    except Exception as exc:
+        logger.warning("Openverse batch fetch failed for query '%s': %s", query, exc)
         return saved
     return saved
 

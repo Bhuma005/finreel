@@ -26,3 +26,7 @@ node_modules/
 /video/public/
 .DS_Store
 Thumbs.db
+
+# IDE / Agent skills
+/.agents/
+/skills-lock.json

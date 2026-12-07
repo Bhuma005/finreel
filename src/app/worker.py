@@ -631,11 +631,12 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
                     meta["bg_attribution"] = f"Image by {winner.entry.photographer} on Pixabay ({winner.entry.page_url})"
         (job_dir / "cutout_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
-        # Generate story-matched AI illustrations (Gemini) with curated local finance photo fallback
+        # Generate story-matched AI illustrations (only when allow_ai_images=true) with curated local finance photo fallback
         sync_path = job_dir / "sync.json"
         if sync_path.is_file():
             from src.vision.product_images import find_library_photo_for_theme, generate_product_image
 
+            allow_ai_images = str(settings.get("allow_ai_images", "false")).strip().lower() in ("true", "1", "yes")
             sync_data = json.loads(sync_path.read_text(encoding="utf-8"))
             updated_sync = False
             online_credits: list[str] = []
@@ -646,15 +647,16 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
                     slug = str(bdata.get("imageSlug") or bdata.get("theme") or "scene")
                     headline = str(bdata.get("headline") or b.get("caption") or "Finance Story")
                     detail = str(bdata.get("detail") or headline)
-                    prompt = str(
-                        bdata.get("imagePrompt")
-                        or f"Clean editorial 2D/3D illustration for an Indian personal finance story: {headline}. {detail[:120]}. Minimal, modern, high-contrast, no text."
-                    )
                     fetched_paths: list[Path] = []
-                    ai_img = generate_product_image(prompt, slug, cache_dir=cache_dir)
-                    if ai_img is not None and ai_img.is_file():
-                        fetched_paths.append(ai_img)
-                        online_credits.append(f"AI Illustration ({headline})")
+                    if allow_ai_images:
+                        prompt = str(
+                            bdata.get("imagePrompt")
+                            or f"Clean editorial 2D/3D illustration for an Indian personal finance story: {headline}. {detail[:120]}. Minimal, modern, high-contrast, no text."
+                        )
+                        ai_img = generate_product_image(prompt, slug, cache_dir=cache_dir)
+                        if ai_img is not None and ai_img.is_file():
+                            fetched_paths.append(ai_img)
+                            online_credits.append(f"AI Illustration ({headline})")
                     if not fetched_paths:
                         fallback_p = find_library_photo_for_theme(
                             str(bdata.get("theme", "savings")),

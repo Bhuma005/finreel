@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 import os
 import re
 from pathlib import Path
 from typing import Any
 
+import httpx
+
+logger = logging.getLogger(__name__)
+
 
 def _stable_hash(text: str, length: int = 8) -> str:
     """Return a deterministic short hex digest across Python process restarts."""
     return hashlib.sha1(text.encode("utf-8")).hexdigest()[:length]
-
-import httpx
 
 IMAGE_MODELS = (
     "gemini-2.5-flash-image",
@@ -382,7 +385,7 @@ def generate_product_image(
         for model in IMAGE_MODELS:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
             try:
-                resp = client.post(url, params={"key": key}, json=payload)
+                resp = client.post(url, headers={"x-goog-api-key": key}, json=payload)
                 if resp.status_code != 200:
                     continue
                 data = resp.json()
@@ -392,6 +395,7 @@ def generate_product_image(
                         if inline and inline.get("data"):
                             out_path.write_bytes(base64.b64decode(inline["data"]))
                             return out_path
-            except Exception:
+            except Exception as exc:
+                logger.warning("Gemini image generation failed for %s: %s", model, type(exc).__name__)
                 continue
     return None

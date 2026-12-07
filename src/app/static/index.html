@@ -490,6 +490,10 @@
       <input type="text" id="channelName" placeholder="@FinReelTelugu" />
       <label for="disclaimerText" style="margin-top:12px;">Watermark Disclaimer Text (All Frames)</label>
       <input type="text" id="disclaimerText" placeholder="Educational only, not investment advice" />
+      <label style="margin-top:12px;display:flex;align-items:center;gap:8px;cursor:pointer;">
+        <input type="checkbox" id="allowAiImages" style="width:auto;" />
+        <span>Allow AI-Generated Story Illustrations (Gemini, off by default)</span>
+      </label>
       <label for="geminiKey" style="margin-top:12px;">Gemini API Key (saved to local .env)</label>
       <input type="password" id="geminiKey" placeholder="Leave blank to keep current key" style="width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:9px 11px;font:inherit;font-size:13px;" />
       <label for="voiceDir" style="margin-top:12px;">Reference Voice Folder</label>
@@ -523,6 +527,27 @@ let lbContext = { beatIdx: 0, slot: 0 };
 const stageStartTimes = {};
 
 // Theme persistence
+(function initAuthFetch() {
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async function(input, init = {}) {
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    if (!url.startsWith('/api/')) return origFetch(input, init);
+    const tok = localStorage.getItem('finreel_access_token') || '';
+    const hdrs = new Headers(init.headers || {});
+    if (tok && !hdrs.has('Authorization')) hdrs.set('Authorization', `Bearer ${tok}`);
+    let res = await origFetch(input, { ...init, headers: hdrs });
+    if (res.status === 401) {
+      const entered = window.prompt('FinReel access token required (FINREEL_ACCESS_TOKEN):');
+      if (entered && entered.trim()) {
+        localStorage.setItem('finreel_access_token', entered.trim());
+        hdrs.set('Authorization', `Bearer ${entered.trim()}`);
+        res = await origFetch(input, { ...init, headers: hdrs });
+      }
+    }
+    return res;
+  };
+})();
+
 (function initTheme() {
   if (localStorage.getItem('finreel_theme') === 'light') {
     document.body.classList.add('light');
@@ -1168,6 +1193,7 @@ async function loadSettingsAndDisk() {
   if (!document.getElementById('musicDir').value) document.getElementById('musicDir').value = s.music_dir || 'music';
   if (!document.getElementById('channelName').value) document.getElementById('channelName').value = s.channel_name || '@FinReelTelugu';
   if (!document.getElementById('disclaimerText').value) document.getElementById('disclaimerText').value = s.disclaimer_text || 'Educational only, not investment advice';
+  document.getElementById('allowAiImages').checked = String(s.allow_ai_images || 'false').toLowerCase() === 'true';
   hasDefaultPhoto = Boolean(s.default_photo_path);
   const dpImg = document.getElementById('defaultPhotoPreview');
   if (hasDefaultPhoto) {
@@ -1202,6 +1228,7 @@ async function saveSettings() {
       music_dir: document.getElementById('musicDir').value,
       channel_name: document.getElementById('channelName').value,
       disclaimer_text: document.getElementById('disclaimerText').value,
+      allow_ai_images: document.getElementById('allowAiImages').checked ? 'true' : 'false',
       gemini_api_key: document.getElementById('geminiKey').value
     })
   });

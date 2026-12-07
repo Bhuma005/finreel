@@ -3,14 +3,40 @@
 from __future__ import annotations
 
 import ctypes
+import logging
+import os
 import platform
+import re
 import shutil
 from pathlib import Path
 from typing import Any
 
 from src.vision.cutout import validate_photo
 
+logger = logging.getLogger(__name__)
 MIN_BLUR_VARIANCE = 60.0
+
+_SECRET_ENV_VARS = (
+    "GEMINI_API_KEY",
+    "GROQ_API_KEY",
+    "PEXELS_API_KEY",
+    "FREESOUND_API_KEY",
+    "FINREEL_ACCESS_TOKEN",
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Strip all *_KEY, *_TOKEN, *_SECRET env values, Bearer tokens, and ?key= params from logs/errors."""
+    out = str(text or "")
+    for env_name, val in os.environ.items():
+        if env_name.endswith(("_KEY", "_TOKEN", "_SECRET")) or env_name in _SECRET_ENV_VARS:
+            clean_val = (val or "").strip()
+            if clean_val and len(clean_val) >= 6:
+                out = out.replace(clean_val, "[REDACTED]")
+    out = re.sub(r"([?&]key=)[^&\s\"']+", r"\1[REDACTED]", out, flags=re.IGNORECASE)
+    out = re.sub(r"\b(AIza[0-9A-Za-z_-]{16,}|gsk_[0-9A-Za-z]{16,}|AQ\.[0-9A-Za-z_-]{16,})\b", "[REDACTED]", out)
+    out = re.sub(r"(Bearer\s+)[A-Za-z0-9._-]+", r"\1[REDACTED]", out, flags=re.IGNORECASE)
+    return out
 
 
 def validate_uploaded_photo(
@@ -40,10 +66,8 @@ def validate_uploaded_photo(
 
 
 def format_friendly_error(exc: Exception) -> str:
-    """Return a clear user-facing error message, highlighting LLM rate/quota limits."""
-    import re
-
-    msg = str(exc)
+    """Return a clear, secret-redacted user-facing error message, highlighting LLM rate/quota limits."""
+    msg = redact_secrets(str(exc))
     low = msg.lower()
     is_http_429 = bool(re.search(r"\b(http|status|code)\s*[:=]?\s*429\b", low)) or exc.__class__.__name__ == "RateLimitError"
     if is_http_429 or any(
@@ -70,16 +94,16 @@ class KeepAwakeGuard:
                 ctypes.windll.kernel32.SetThreadExecutionState(
                     self.ES_CONTINUOUS | self.ES_SYSTEM_REQUIRED | self.ES_DISPLAY_REQUIRED
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("KeepAwakeGuard enter failed: %s", redact_secrets(str(exc)))
         return self
 
     def __exit__(self, *args: object) -> None:
         if platform.system() == "Windows":
             try:
                 ctypes.windll.kernel32.SetThreadExecutionState(self.ES_CONTINUOUS)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("KeepAwakeGuard exit failed: %s", redact_secrets(str(exc)))
 
 
 def get_outputs_disk_usage(outputs_dir: Path | str = "outputs") -> dict[str, Any]:

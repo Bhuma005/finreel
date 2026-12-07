@@ -429,5 +429,70 @@ def test_faceless_job_settings_traversal_and_indian_grouping(tmp_path: Path) -> 
     assert bad_cfg.status_code == 400
 
 
+def test_secret_redaction_openverse_filters_and_token_auth(tmp_path: Path, monkeypatch) -> None:
+    import httpx
+    import pytest
+    from src.app.safety import format_friendly_error, redact_secrets
+    from src.script.llm import GeminiAdapter
+    from src.vision.online_images import ALLOWED_LICENSES, _has_people_or_logo_metadata
+
+    fake_key = "AIzaSyTestFakeKey1234567890ABCDEF"
+    monkeypatch.setenv("GEMINI_API_KEY", fake_key)
+    monkeypatch.setenv("FREESOUND_API_KEY", "fs_secret_123456")
+    monkeypatch.setenv("PIXABAY_API_KEY", "px_secret_123456")
+    monkeypatch.setenv("PEXELS_API_KEY", "pxl_secret_123456")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_secret_123456")
+    monkeypatch.setenv("CUSTOM_ACCESS_TOKEN", "tok_secret_123456")
+    monkeypatch.setenv("WEBHOOK_SECRET", "wh_secret_123456")
+    raw_msg = (
+        f"POST https://example.com?key={fake_key} fs_secret_123456 "
+        "px_secret_123456 pxl_secret_123456 gsk_secret_123456 tok_secret_123456 wh_secret_123456"
+    )
+    redacted = redact_secrets(raw_msg)
+    for sec in (
+        fake_key,
+        "fs_secret_123456",
+        "px_secret_123456",
+        "pxl_secret_123456",
+        "gsk_secret_123456",
+        "tok_secret_123456",
+        "wh_secret_123456",
+    ):
+        assert sec not in redacted
+    assert fake_key not in format_friendly_error(RuntimeError(f"failed with {fake_key}"))
+
+    captured: dict[str, object] = {}
+
+    def _fake_post(self, url, headers=None, json=None):
+        captured["url"] = str(url)
+        captured["headers"] = dict(headers or {})
+        return httpx.Response(400, text=f"bad request key={fake_key}")
+
+    monkeypatch.setattr(httpx.Client, "post", _fake_post)
+    adapter = GeminiAdapter(api_key=fake_key, model="gemini-2.5-flash")
+    with pytest.raises(RuntimeError) as exc_info:
+        adapter.complete_json("sys", "usr")
+    assert fake_key not in str(captured["url"])
+    assert captured["headers"].get("x-goog-api-key") == fake_key
+    assert fake_key not in str(exc_info.value)
+
+    assert "by-sa" not in ALLOWED_LICENSES
+    assert _has_people_or_logo_metadata({"title": "Businessman portrait in suit", "tags": []}) is True
+    assert _has_people_or_logo_metadata({"title": "Gold coins stacked on desk", "tags": ["finance"]}) is False
+
+    app = create_app(db_path=tmp_path / "jobs.db", outputs_root=tmp_path / "outputs" / "jobs", start_worker=False)
+    client = TestClient(app)
+    assert client.get("/api/settings").json().get("allow_ai_images") == "false"
+
+    monkeypatch.setenv("FINREEL_ACCESS_TOKEN", "secret-token-123")
+    assert client.get("/api/jobs").status_code == 401
+    assert client.get("/api/jobs", headers={"Authorization": "Bearer wrong-token"}).status_code == 401
+    assert client.get("/api/jobs", headers={"Authorization": "Bearer secret-token-123"}).status_code == 200
+    ui_html = client.get("/").text
+    assert "initAuthFetch" in ui_html
+    assert "finreel_access_token" in ui_html
+
+
+
 
 

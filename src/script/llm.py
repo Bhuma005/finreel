@@ -209,10 +209,12 @@ class GeminiAdapter(LLMAdapter):
         candidates = [self.model] + [m for m in self.FALLBACK_MODELS if m != self.model]
         last_err: Exception | None = None
 
+        from src.app.safety import redact_secrets
+
         for candidate in candidates:
             url = (
                 f"https://generativelanguage.googleapis.com/v1beta/models/"
-                f"{candidate}:generateContent?key={self.api_key}"
+                f"{candidate}:generateContent"
             )
             payload = {
                 "system_instruction": {"parts": [{"text": system_prompt}]},
@@ -225,7 +227,10 @@ class GeminiAdapter(LLMAdapter):
             try:
                 data, elapsed = _post_with_retry(
                     url=url,
-                    headers={"Content-Type": "application/json"},
+                    headers={
+                        "Content-Type": "application/json",
+                        "x-goog-api-key": self.api_key,
+                    },
                     payload=payload,
                     provider=f"Gemini({candidate})",
                     max_retries=2,
@@ -249,13 +254,13 @@ class GeminiAdapter(LLMAdapter):
                 last_err = exc
                 continue
             except RuntimeError as exc:
-                last_err = exc
-                msg = str(exc).lower()
+                last_err = RuntimeError(redact_secrets(str(exc)))
+                msg = str(last_err).lower()
                 if "http 503" in msg or "http 404" in msg or "timed out" in msg or "timeout" in msg or "network error" in msg:
                     continue
-                raise
+                raise last_err from exc
 
-        raise RuntimeError(f"All Gemini models failed. Last error: {last_err}")
+        raise RuntimeError(f"All Gemini models failed. Last error: {redact_secrets(str(last_err))}")
 
 
 def get_llm_adapter(provider: str | None = None) -> LLMAdapter:

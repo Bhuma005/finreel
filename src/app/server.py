@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hmac
+import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,9 +15,10 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Streamin
 from pydantic import BaseModel
 
 from src.app.db import JobDatabase
-from src.app.safety import cleanup_old_renders, get_outputs_disk_usage, validate_uploaded_photo
+from src.app.safety import cleanup_old_renders, get_outputs_disk_usage, redact_secrets, validate_uploaded_photo
 from src.app.worker import JobWorker, StageRunner
 
+logger = logging.getLogger(__name__)
 STATIC_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
 
 
@@ -24,6 +27,7 @@ class SettingsUpdate(BaseModel):
     music_dir: str
     channel_name: str = "@FinReelTelugu"
     disclaimer_text: str = "Educational only, not investment advice"
+    allow_ai_images: str = "false"
     gemini_api_key: str = ""
 
 
@@ -51,6 +55,16 @@ def create_app(
     app.state.db = db
     app.state.worker = worker
 
+    @app.middleware("http")
+    async def _require_token_if_configured(request: Request, call_next):
+        token = (os.environ.get("FINREEL_ACCESS_TOKEN") or "").strip()
+        if token and request.url.path.startswith("/api/"):
+            auth = request.headers.get("authorization") or ""
+            expected = f"Bearer {token}"
+            if not hmac.compare_digest(auth.encode("utf-8"), expected.encode("utf-8")):
+                return JSONResponse({"detail": "Unauthorized"}, status_code=401)
+        return await call_next(request)
+
     @app.get("/", response_class=HTMLResponse)
     def index() -> HTMLResponse:
         return HTMLResponse(STATIC_INDEX.read_text(encoding="utf-8"))
@@ -63,7 +77,8 @@ def create_app(
             if pf.is_file():
                 try:
                     j["render_progress"] = int(pf.read_text(encoding="utf-8").strip() or "0")
-                except Exception:
+                except Exception as exc:
+                    logger.warning("Invalid render_progress.txt for %s: %s", j["id"], exc)
                     j["render_progress"] = 0
             else:
                 j["render_progress"] = 100 if j["status"] == "done" else 0
@@ -329,7 +344,11 @@ def create_app(
                     return {"results": []}
                 items = []
                 for it in resp.json().get("results") or []:
-                    if str(it.get("license", "")).lower() not in {"cc0", "pdm", "by", "by-sa"}:
+                    if str(it.get("license", "")).lower() not in {"cc0", "pdm", "by"}:
+                        continue
+                    from src.vision.online_images import _has_people_or_logo_metadata
+
+                    if _has_people_or_logo_metadata(it):
                         continue
                     url = it.get("url") or it.get("thumbnail")
                     if not url:
@@ -342,7 +361,8 @@ def create_app(
                         "license": str(it.get("license") or "").upper(),
                     })
                 return {"results": items[:8]}
-        except Exception:
+        except Exception as exc:
+            logger.warning("Openverse image search failed for '%s': %s", query, redact_secrets(str(exc)))
             return {"results": []}
 
     @app.post("/api/jobs/{job_id}/beats/{beat_idx}/swap-image")
@@ -618,6 +638,7 @@ def create_app(
                 "music_dir": payload.music_dir,
                 "channel_name": payload.channel_name or "@FinReelTelugu",
                 "disclaimer_text": payload.disclaimer_text or "Educational only, not investment advice",
+                "allow_ai_images": "true" if str(payload.allow_ai_images).lower() in ("true", "1", "yes") else "false",
             }
         )
 
@@ -679,9 +700,12 @@ def _load_dotenv(env_path: Path | str = ".env") -> None:
 
 def main() -> None:
     _load_dotenv()
+    host = (os.environ.get("FINREEL_HOST") or "127.0.0.1").strip()
+    if host not in ("127.0.0.1", "localhost", "::1") and not (os.environ.get("FINREEL_ACCESS_TOKEN") or "").strip():
+        raise RuntimeError("FINREEL_ACCESS_TOKEN must be set when binding FinReel outside localhost.")
     port = int(os.environ.get("FINREEL_APP_PORT", "8000"))
     app = create_app()
-    uvicorn.run(app, host="127.0.0.1", port=port)
+    uvicorn.run(app, host=host, port=port)
 
 
 if __name__ == "__main__":

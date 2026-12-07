@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,6 +11,8 @@ import numpy as np
 import soundfile as sf
 
 from src.voice.helpers import EXPECTED_SAMPLE_RATE
+
+logger = logging.getLogger(__name__)
 
 MIN_SFX_GAP_S = 1.5
 SFX_HEADROOM_BELOW_VOICE_DB = 14.0  # >= 12 dB below voice peaks
@@ -176,7 +179,8 @@ def select_freesound_sfx(
         for mp3 in sorted(folder.glob("*.mp3")):
             try:
                 clip = _load_audio_mono(mp3, sample_rate=sample_rate)
-            except Exception:
+            except Exception as exc:
+                logger.warning("Skipping unreadable SFX %s: %s", mp3.name, exc)
                 continue
             dur = len(clip) / float(sample_rate)
             rms_db = 20.0 * float(np.log10(np.sqrt(np.mean(clip ** 2)) + 1e-8))

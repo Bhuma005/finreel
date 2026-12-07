@@ -109,6 +109,9 @@ class JobDatabase:
             conn.execute(
                 "INSERT OR IGNORE INTO settings (key, value) VALUES ('disclaimer_text', 'Educational only, not investment advice')"
             )
+            conn.execute(
+                "INSERT OR IGNORE INTO settings (key, value) VALUES ('allow_ai_images', 'false')"
+            )
             conn.commit()
 
     def create_job(
