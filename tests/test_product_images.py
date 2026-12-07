@@ -137,3 +137,15 @@ def test_conceptual_motion_graphs_for_stories() -> None:
     assert c_inf == "BarChart"
     assert c_inv == "LineChart"
     assert c_myt == "MythFact"
+
+
+def test_lakh_crore_scaling_and_explicit_period() -> None:
+    from src.vision.product_images import _extract_number_for_motion, build_motion_card_for_sentence
+
+    assert _extract_number_for_motion("Saved ₹5 lakh in 5 years") == (500_000, "₹")
+    assert _extract_number_for_motion("Goal of ₹2 crore") == (20_000_000, "₹")
+
+    comp, data = build_motion_card_for_sentence("Spending ₹200 per month adds up.", "Monthly Leak", "problem")
+    assert comp == "CalculatorPanel"
+    assert data["resultValue"] == 2400
+

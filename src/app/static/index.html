@@ -1061,7 +1061,6 @@ async function saveScriptEdits(andApprove) {
     english_caption: c.querySelector('.ed-cap').value,
     english_text: c.querySelector('.ed-en').value,
     telugu_text: c.querySelector('.ed-te').value,
-    voice_text: c.querySelector('.ed-te').value,
   }));
   const res = await fetch(`/api/jobs/${selectedJobId}/script`, {
     method: 'PUT',

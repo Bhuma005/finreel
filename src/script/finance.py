@@ -109,6 +109,11 @@ def fd_rd_future_value(
     fv_rounded = round(fv)
     timing_label = "start of each month" if timing == "start" else "end of each month"
 
+    r_eff_formula = {
+        "quarterly": "(1 + r/4)^(1/3) - 1",
+        "monthly": "r / 12",
+        "annual": "(1 + r)^(1/12) - 1",
+    }[compounding]
     return CalculationRecord(
         calc_type="fd_rd_future_value",
         inputs={
@@ -125,7 +130,10 @@ def fd_rd_future_value(
             "total_invested": invested,
             "total_invested_formatted": _format_inr(invested),
         },
-        formula="FV = P * [((1 + r_eff)^n - 1) / r_eff] * (1 + r_eff), r_eff = (1 + r/4)^(1/3) - 1",
+        formula=(
+            f"FV = P * [((1 + r_eff)^n - 1) / r_eff]{' * (1 + r_eff)' if timing == 'start' else ''}, "
+            f"r_eff = {r_eff_formula}"
+        ),
         assumption=f"Recurring deposit / FD-equivalent at {annual_rate_pct}% p.a. with {compounding} compounding, deposited at the {timing_label} for {years} years; illustrative.",
     )
 

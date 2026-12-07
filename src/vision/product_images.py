@@ -101,9 +101,9 @@ def _extract_number_for_motion(text: str) -> tuple[int, str] | None:
     if unit == "k":
         return int(round(raw * 1000)), "₹"
     if unit in ("lakh", "lakhs"):
-        return int(round(raw)), "₹"
+        return int(round(raw * 100_000)), "₹"
     if unit in ("crore", "crores"):
-        return int(round(raw)), "₹"
+        return int(round(raw * 10_000_000)), "₹"
     if unit == "%":
         return int(round(raw)), ""
     return int(round(raw)), "₹"
@@ -119,12 +119,19 @@ def build_motion_card_for_sentence(
     num_info = _extract_number_for_motion(english_text)
     if num_info and variant_idx % 2 == 0:
         val, prefix = num_info
-        if "30" in english_text or "month" in english_text.lower() or "day" in english_text.lower():
-            annual = val * 12 if val >= 500 else val * 365
+        low_t = english_text.lower()
+        is_daily = any(k in low_t for k in ("daily", "per day", "every day", "/day"))
+        is_weekly = any(k in low_t for k in ("weekly", "per week", "every week", "/week"))
+        is_monthly = any(k in low_t for k in ("monthly", "per month", "every month", "/mo", "/month"))
+        if is_daily or is_weekly or is_monthly:
+            mult, formula_lbl = (
+                (365, "Daily × 365") if is_daily else ((52, "Weekly × 52") if is_weekly else (12, "Monthly × 12"))
+            )
+            annual = val * mult
             return "CalculatorPanel", {
                 "inputs": [
                     {"label": "Per Period", "value": f"{prefix}{val:,}"},
-                    {"label": "Formula", "value": "Daily × 365 / Monthly × 12"},
+                    {"label": "Formula", "value": formula_lbl},
                 ],
                 "resultLabel": "Annual Impact",
                 "resultValue": annual,

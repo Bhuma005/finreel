@@ -120,6 +120,7 @@ def cleanup_old_renders(
     )
     deleted = 0
     freed_bytes = 0
+    deleted_ids: list[str] = []
     for idx, d in enumerate(dirs):
         if idx < keep_latest or d.name in protected:
             continue
@@ -127,8 +128,10 @@ def cleanup_old_renders(
         shutil.rmtree(d, ignore_errors=True)
         deleted += 1
         freed_bytes += dir_bytes
+        deleted_ids.append(d.name)
 
     return {
         "deleted_count": deleted,
+        "deleted_job_ids": deleted_ids,
         "freed_mb": round(freed_bytes / (1024 * 1024), 2),
     }

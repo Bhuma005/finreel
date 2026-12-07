@@ -371,3 +371,31 @@ def test_none_background_and_music_options(tmp_path: Path) -> None:
     assert job["music_choice"] == "none"
 
 
+def test_ssrf_blocked_and_fd_formula_matches_compounding(tmp_path: Path) -> None:
+    import json as _json
+    from src.script.finance import fd_rd_future_value
+
+    rec_m = fd_rd_future_value(1000, 7.0, 5, compounding="monthly")
+    assert "r / 12" in rec_m.formula
+    rec_a = fd_rd_future_value(1000, 7.0, 5, compounding="annual")
+    assert "(1 + r)^(1/12) - 1" in rec_a.formula
+
+    app = create_app(db_path=tmp_path / "jobs.db", outputs_root=tmp_path / "outputs" / "jobs", start_worker=False)
+    client = TestClient(app)
+    res = client.post(
+        "/api/jobs",
+        data={"idea": "₹5,000/mo SIP vs Bank RD for 10 years", "mode": "math"},
+        files={"photo": ("creator.png", _sharp_photo_bytes(), "image/png")},
+    )
+    job = res.json()["job"]
+    (Path(job["job_dir"]) / "sync.json").write_text(_json.dumps({"beats": [{"data": {}}]}), encoding="utf-8")
+
+    bad = client.post(
+        f"/api/jobs/{job['id']}/beats/0/swap-image",
+        json={"url": "http://127.0.0.1:8000/secret.jpg", "slot": 0},
+    )
+    assert bad.status_code == 400
+    assert "private" in bad.json()["detail"].lower()
+
+
+

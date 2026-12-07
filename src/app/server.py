@@ -119,17 +119,26 @@ def create_app(
             card_scale=card_scale,
         )
         job_dir = Path(job["job_dir"])
+        max_upload_bytes = 15 * 1024 * 1024
         if bg_photo is not None:
             bext = Path(bg_photo.filename or "bg.jpg").suffix.lower() or ".jpg"
             if bext not in (".jpg", ".jpeg", ".png", ".webp"):
                 bext = ".jpg"
-            (job_dir / f"bg_custom{bext}").write_bytes(await bg_photo.read())
+            bg_bytes = await bg_photo.read()
+            if len(bg_bytes) > max_upload_bytes:
+                db.delete_job(job["id"])
+                raise HTTPException(status_code=400, detail="Background image exceeds 15 MB limit.")
+            (job_dir / f"bg_custom{bext}").write_bytes(bg_bytes)
         if photo is not None:
             ext = Path(photo.filename or "photo.jpg").suffix.lower() or ".jpg"
             if ext not in (".jpg", ".jpeg", ".png", ".webp"):
                 ext = ".jpg"
+            photo_bytes = await photo.read()
+            if len(photo_bytes) > max_upload_bytes:
+                db.delete_job(job["id"])
+                raise HTTPException(status_code=400, detail="Portrait photo exceeds 15 MB limit.")
             photo_dest = job_dir / f"input_photo{ext}"
-            photo_dest.write_bytes(await photo.read())
+            photo_dest.write_bytes(photo_bytes)
         else:
             ext = default_photo.suffix.lower() or ".jpg"
             photo_dest = job_dir / f"input_photo{ext}"
@@ -319,7 +328,10 @@ def create_app(
 
     @app.post("/api/jobs/{job_id}/beats/{beat_idx}/swap-image")
     def swap_beat_image(job_id: str, beat_idx: int, payload: dict[str, Any]) -> dict[str, Any]:
+        import ipaddress as _ipaddr
         import json as _json
+        import socket as _socket
+        from urllib.parse import urlparse as _urlparse
         import httpx as _httpx
 
         job = db.get_job(job_id)
@@ -330,18 +342,39 @@ def create_app(
             raise HTTPException(status_code=404, detail="Sync timeline not ready.")
         img_url = str(payload.get("url") or "").strip()
         slot = int(payload.get("slot") or 0)
-        if not img_url.startswith(("http://", "https://")):
+        parsed = _urlparse(img_url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
             raise HTTPException(status_code=400, detail="Invalid image URL.")
+
+        try:
+            infos = _socket.getaddrinfo(parsed.hostname, None)
+            for info in infos:
+                ip_obj = _ipaddr.ip_address(info[4][0])
+                if (
+                    ip_obj.is_private
+                    or ip_obj.is_loopback
+                    or ip_obj.is_link_local
+                    or ip_obj.is_reserved
+                    or ip_obj.is_multicast
+                ):
+                    raise HTTPException(status_code=400, detail="Blocked private or internal image URL.")
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Cannot resolve image host: {exc}")
 
         sync_data = _json.loads(sp.read_text(encoding="utf-8"))
         beats = sync_data.get("beats") or []
         if beat_idx < 0 or beat_idx >= len(beats):
             raise HTTPException(status_code=404, detail="Beat not found.")
 
-        with _httpx.Client(timeout=15.0, follow_redirects=True, headers={"User-Agent": "FinReelLocalStudio/1.0"}) as cli:
+        with _httpx.Client(timeout=15.0, follow_redirects=False, headers={"User-Agent": "FinReelLocalStudio/1.0"}) as cli:
             r = cli.get(img_url)
-            if r.status_code != 200 or len(r.content) < 2000:
+            if r.status_code != 200 or len(r.content) < 2000 or len(r.content) > 10 * 1024 * 1024:
                 raise HTTPException(status_code=400, detail="Failed to download selected image.")
+            ctype = (r.headers.get("content-type") or "").lower()
+            if ctype and not ctype.startswith("image/"):
+                raise HTTPException(status_code=400, detail="URL did not return an image.")
         local_name = f"prod_swap_{beat_idx}_{slot}.jpg"
         (Path(job["job_dir"]) / local_name).write_bytes(r.content)
         pub_name = f"job_{job_id}_{local_name}"
@@ -600,6 +633,9 @@ def create_app(
             if j["status"] in ("queued", "script", "voice", "cutout", "render")
         }
         res = cleanup_old_renders(outputs_base_dir, active_job_ids=active, keep_latest=3)
+        for jid in res.get("deleted_job_ids", []):
+            if db.get_job(jid):
+                db.update_job(jid, video_path="", metadata_path="", error="Render cleaned up to free disk")
         res["usage"] = get_outputs_disk_usage(outputs_base_dir)
         return res
 
