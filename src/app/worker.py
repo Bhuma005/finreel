@@ -631,16 +631,21 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
                     meta["bg_attribution"] = f"Image by {winner.entry.photographer} on Pixabay ({winner.entry.page_url})"
         (job_dir / "cutout_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
-        # Generate story-matched AI illustrations (only when allow_ai_images=true) with curated local finance photo fallback
+        # Source script-matched scene images: optional Gemini AI (when allow_ai_images=true),
+        # safe Openverse (CC0/PDM/CC-BY, face/logo-filtered), then non-repeating local library
         sync_path = job_dir / "sync.json"
         if sync_path.is_file():
+            from src.vision.online_images import build_image_queries_for_sentence, fetch_online_image_batch
             from src.vision.product_images import find_library_photo_for_theme, generate_product_image
 
             allow_ai_images = str(settings.get("allow_ai_images", "false")).strip().lower() in ("true", "1", "yes")
             sync_data = json.loads(sync_path.read_text(encoding="utf-8"))
             updated_sync = False
             online_credits: list[str] = []
-            cache_dir = repo_root / "caches" / "product_images"
+            used_online_urls: set[str] = set()
+            used_local_paths: set[Path] = set()
+            ai_cache_dir = repo_root / "caches" / "product_images"
+            online_cache_dir = repo_root / "caches" / "online_images"
             for b in sync_data.get("beats", []):
                 if b.get("component") == "StoryVisualCard":
                     bdata = b.get("data") or {}
@@ -653,18 +658,49 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
                             bdata.get("imagePrompt")
                             or f"Clean editorial 2D/3D illustration for an Indian personal finance story: {headline}. {detail[:120]}. Minimal, modern, high-contrast, no text."
                         )
-                        ai_img = generate_product_image(prompt, slug, cache_dir=cache_dir)
+                        ai_img = generate_product_image(prompt, slug, cache_dir=ai_cache_dir)
                         if ai_img is not None and ai_img.is_file():
                             fetched_paths.append(ai_img)
                             online_credits.append(f"AI Illustration ({headline})")
+                    if not fetched_paths:
+                        queries = list(bdata.get("imageQueries") or [])
+                        if not queries:
+                            primary_q = bdata.get("imageQuery")
+                            queries = (
+                                [str(primary_q)]
+                                if primary_q
+                                else build_image_queries_for_sentence(detail, headline, count=3)
+                            )
+                        for q_idx, q in enumerate(queries[:2]):
+                            batch = fetch_online_image_batch(
+                                str(q),
+                                f"{slug}_q{q_idx}",
+                                count=1,
+                                cache_dir=online_cache_dir,
+                                exclude_urls=used_online_urls,
+                            )
+                            for gen_p, lic_p in batch:
+                                if gen_p.is_file():
+                                    fetched_paths.append(gen_p)
+                                if lic_p.is_file():
+                                    lic_meta = json.loads(lic_p.read_text(encoding="utf-8"))
+                                    if lic_meta.get("page_url"):
+                                        used_online_urls.add(str(lic_meta["page_url"]))
+                                    if lic_meta.get("attribution"):
+                                        online_credits.append(str(lic_meta["attribution"]))
+                            if fetched_paths:
+                                break
                     if not fetched_paths:
                         fallback_p = find_library_photo_for_theme(
                             str(bdata.get("theme", "savings")),
                             headline,
                             library_dir=repo_root / "assets" / "backgrounds",
+                            detail=detail,
+                            exclude_paths=used_local_paths,
                         )
                         if fallback_p is not None and fallback_p.is_file():
                             fetched_paths.append(fallback_p)
+                            used_local_paths.add(fallback_p.resolve())
                     if fetched_paths:
                         copied_srcs: list[str] = []
                         for f_idx, src_p in enumerate(fetched_paths[:4]):

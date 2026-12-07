@@ -332,13 +332,18 @@ def find_library_photo_for_theme(
     theme: str,
     headline: str = "",
     library_dir: Path | str = "assets/backgrounds",
+    detail: str = "",
+    exclude_paths: set[Path] | None = None,
 ) -> Path | None:
-    """Match a real local photo from assets/backgrounds/ when Gemini image quota is unavailable."""
+    """Match a real unused local photo from assets/backgrounds/ using theme, headline, and detail."""
     from src.vision.bg_library import load_background_library
 
     entries = load_background_library(library_dir)
     if not entries:
         return None
+    excluded = {p.resolve() for p in (exclude_paths or set())}
+    pool = [e for e in entries if e.image_path.resolve() not in excluded] or entries
+
     theme_kws = {
         "gadgets": {"computer", "blur", "chart", "data", "modern"},
         "car": {"city", "cityscape", "street", "night", "dark"},
@@ -348,15 +353,15 @@ def find_library_photo_for_theme(
         "bank": {"bank", "banking", "building", "architecture", "accounting"},
         "savings": {"chart", "stock", "forex", "coins", "savings", "gold"},
     }.get(theme, {"finance", "money", "chart"})
-    terms = theme_kws | {w.lower() for w in headline.split() if len(w) > 3}
+    terms = theme_kws | {w.lower() for w in re.findall(r"[a-zA-Z]{4,}", f"{headline} {detail}")}
 
     best: tuple[int, Path] | None = None
-    for e in entries:
+    for e in pool:
         tag_str = " ".join(e.theme_tags).lower()
         score = sum(1 for t in terms if t in tag_str)
         if best is None or score > best[0]:
             best = (score, e.image_path)
-    return best[1] if best else entries[0].image_path
+    return best[1] if best else pool[0].image_path
 
 
 def generate_product_image(

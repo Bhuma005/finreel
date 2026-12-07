@@ -149,3 +149,25 @@ def test_lakh_crore_scaling_and_explicit_period() -> None:
     assert comp == "CalculatorPanel"
     assert data["resultValue"] == 2400
 
+
+def test_find_library_photo_for_theme_excludes_used(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+    from src.vision.product_images import find_library_photo_for_theme
+
+    p_a = tmp_path / "a.jpg"
+    p_b = tmp_path / "b.jpg"
+    p_a.write_bytes(b"a")
+    p_b.write_bytes(b"b")
+    entries = [
+        SimpleNamespace(image_path=p_a, theme_tags=["savings", "coins"]),
+        SimpleNamespace(image_path=p_b, theme_tags=["savings", "chart"]),
+    ]
+    monkeypatch.setattr("src.vision.bg_library.load_background_library", lambda _dir: entries)
+
+    p1 = find_library_photo_for_theme("savings", "Money Saved", library_dir=tmp_path)
+    assert p1 is not None
+    p2 = find_library_photo_for_theme("savings", "Money Saved", library_dir=tmp_path, exclude_paths={p1})
+    assert p2 is not None
+    assert p1.resolve() != p2.resolve()
+
+
