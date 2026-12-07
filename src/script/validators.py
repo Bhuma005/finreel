@@ -37,14 +37,15 @@ NUVVU_REGISTER_PATTERNS = (
 
 
 def validate_indian_number_format(text: str) -> None:
-    """Reject Western 3-digit comma grouping like 180,000 or 1,000,000."""
-    western = re.findall(r"\b\d{1,3},\d{3}(?:,\d{3})*\b", text)
-    for num_str in western:
+    """Reject Western 3-digit comma grouping like 180,000 or 1,000,000 and 3-digit leading groups like 100,00,000."""
+    grouped = re.findall(r"\b\d{1,3}(?:,\d{2,3})+\b", text)
+    for num_str in grouped:
         groups = num_str.split(",")
-        # Indian grouping has 3 digits ONLY in the last group, and 2 digits in middle groups (except leading 1-2 digits)
+        if len(groups[-1]) != 3:
+            raise ValueError(f"Non-Indian comma grouping '{num_str}' found.")
         if len(groups) == 2 and len(groups[0]) == 3:
             raise ValueError(f"Western number format '{num_str}' found; use Indian grouping (e.g. 1,80,000).")
-        if len(groups) >= 3 and any(len(g) != 2 for g in groups[1:-1]):
+        if len(groups) >= 3 and (len(groups[0]) > 2 or any(len(g) != 2 for g in groups[1:-1])):
             raise ValueError(f"Non-Indian comma grouping '{num_str}' found.")
 
 

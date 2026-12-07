@@ -95,7 +95,8 @@ def create_app(
 
         settings = db.get_settings()
         default_photo = Path(settings.get("default_photo_path") or "")
-        if photo is None and not default_photo.is_file():
+        faceless = (avatar_pos or "").strip().lower() == "none"
+        if not faceless and photo is None and not default_photo.is_file():
             raise HTTPException(
                 status_code=400,
                 detail="Please upload a portrait photo or save a default photo in Settings.",
@@ -140,17 +141,23 @@ def create_app(
             photo_dest = job_dir / f"input_photo{ext}"
             photo_dest.write_bytes(photo_bytes)
         else:
-            ext = default_photo.suffix.lower() or ".jpg"
-            photo_dest = job_dir / f"input_photo{ext}"
-            _shutil.copy2(default_photo, photo_dest)
+            if default_photo.is_file():
+                ext = default_photo.suffix.lower() or ".jpg"
+                photo_dest = job_dir / f"input_photo{ext}"
+                _shutil.copy2(default_photo, photo_dest)
+            else:
+                photo_dest = None
 
-        try:
-            photo_info = validate_uploaded_photo(photo_dest)
-        except Exception as exc:
-            db.delete_job(job["id"])
-            raise HTTPException(status_code=400, detail=str(exc))
-
-        updated = db.update_job(job["id"], photo_path=str(photo_dest))
+        if photo_dest is not None:
+            try:
+                photo_info = validate_uploaded_photo(photo_dest)
+            except Exception as exc:
+                db.delete_job(job["id"])
+                raise HTTPException(status_code=400, detail=str(exc))
+            updated = db.update_job(job["id"], photo_path=str(photo_dest))
+        else:
+            photo_info = {"faceless": True}
+            updated = db.update_job(job["id"], photo_path="")
         return JSONResponse({"job": updated, "photo_info": photo_info})
 
     @app.post("/api/jobs/{job_id}/retry")
@@ -268,8 +275,20 @@ def create_app(
             patch = incoming_scenes.get(str(s.get("id")))
             if patch:
                 for key in ("english_caption", "english_text", "telugu_text", "voice_text"):
-                    if key in patch and isinstance(patch[key], str):
+                    if key in patch and isinstance(patch[key], str) and patch[key].strip():
                         s[key] = patch[key].strip()
+
+        from src.script.schema import Storyboard
+        from src.script.validators import validate_hook_and_compliance, validate_indian_number_format
+
+        try:
+            validated_sb = Storyboard.model_validate(sb)
+            for sc in validated_sb.scenes:
+                validate_indian_number_format(sc.english_text)
+            validate_hook_and_compliance(validated_sb)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Script validation failed: {exc}")
+
         sp.write_text(_json.dumps(sb, indent=2, ensure_ascii=False), encoding="utf-8")
         return sb
 
@@ -581,6 +600,10 @@ def create_app(
 
     @app.post("/api/settings")
     def update_settings(payload: SettingsUpdate) -> dict[str, str]:
+        for field_name, dir_val in (("voice_ref_dir", payload.voice_ref_dir), ("music_dir", payload.music_dir)):
+            clean_dir = dir_val.strip()
+            if not clean_dir or ".." in Path(clean_dir).parts:
+                raise HTTPException(status_code=400, detail=f"Invalid {field_name} path.")
         if payload.gemini_api_key.strip():
             key_val = payload.gemini_api_key.strip()
             os.environ["GEMINI_API_KEY"] = key_val

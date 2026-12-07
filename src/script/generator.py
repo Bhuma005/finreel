@@ -202,8 +202,21 @@ def _ensure_disclaimer(metadata: dict[str, Any], fallback_title: str = "FinReel"
     return metadata
 
 
+def _score_hook_text(opt: str, has_num: bool, has_q: bool, words: list[str]) -> int:
+    """Score a hook candidate on punchy length, curiosity gap, contrast, and specificity."""
+    low = opt.lower()
+    score = (2 if has_num else 0) + (2 if has_q else 0)
+    if 4 <= len(words) <= 10:
+        score += 2
+    if any(w in low for w in ("why", "how", "but", "yet", "never", "stop", "mistake", "trap", "invisible")):
+        score += 2
+    if any(ch in opt for ch in ("₹", "%")):
+        score += 1
+    return score
+
+
 def _select_best_hook(hook_options: list[str], allowed_numbers: set[float] | None = None) -> str | None:
-    """Pick the best valid hook from 3 options (<= 12 words, concrete number or question, no banned phrases)."""
+    """Pick the best valid hook from options (<= 12 words, concrete number or question, no banned phrases)."""
     import re
     from src.script.validators import BANNED_PHRASES, _extract_numeric_tokens
 
@@ -227,7 +240,7 @@ def _select_best_hook(hook_options: list[str], allowed_numbers: set[float] | Non
         has_q = "?" in opt
         if not (has_num or has_q):
             continue
-        score = (2 if has_num else 0) + (1 if has_q else 0)
+        score = _score_hook_text(opt, has_num, has_q, words)
         valid.append((score, opt.strip()))
     if not valid:
         return None
@@ -481,6 +494,18 @@ def generate_story_storyboard(
         metadata=Metadata(**meta_dict),
     )
     _sanitize_storyboard(storyboard)
+    import re
+    from src.script.validators import BANNED_CTA_PATTERNS, BANNED_PHRASES, validate_indian_number_format
+
+    for sc in storyboard.scenes:
+        validate_indian_number_format(sc.english_text)
+        low = sc.english_text.lower()
+        for phrase in BANNED_PHRASES:
+            if re.search(rf"\b{re.escape(phrase)}\b", low):
+                raise ValueError(f"Banned phrase '{phrase}' found in story script.")
+        for pat in BANNED_CTA_PATTERNS:
+            if re.search(pat, low):
+                raise ValueError("Banned direct investment CTA found in story script.")
     validate_variety(storyboard)
     stats = GenerationStats(
         provider=getattr(adapter, "provider_name", "unknown"),
@@ -672,7 +697,6 @@ def generate_storyboard(
         style=style,
         metadata=Metadata(**meta_dict),
     )
-    _sanitize_storyboard(storyboard)
     _sanitize_storyboard(storyboard)
     validate_variety(storyboard)
     validate_hook_and_compliance(storyboard)

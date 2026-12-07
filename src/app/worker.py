@@ -576,21 +576,25 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
         from src.vision.cutout import create_cutout
 
         cutout_out = job_dir / "cutout.png"
-        create_cutout(job["photo_path"], cutout_out)
-        with Image.open(cutout_out) as cim:
-            bbox = cim.getbbox()
-            if bbox and bbox[3] < cim.height:
-                cim = cim.crop((0, 0, cim.width, bbox[3]))
-                cim.save(cutout_out)
-            if cim.width < 1080:
-                scale = 1280.0 / max(1, cim.width)
-                new_size = (1280, int(round(cim.height * scale)))
-                up = cim.resize(new_size, Image.Resampling.LANCZOS).filter(
-                    ImageFilter.UnsharpMask(radius=1.0, percent=70, threshold=3)
-                )
-                up.save(cutout_out)
-
-        face_box = detect_cutout_face_box(cutout_out)
+        photo_p = Path(job.get("photo_path") or "")
+        if (job.get("avatar_pos") or "top-left") == "none" and not photo_p.is_file():
+            Image.new("RGBA", (16, 16), (0, 0, 0, 0)).save(cutout_out)
+            face_box = None
+        else:
+            create_cutout(job["photo_path"], cutout_out)
+            with Image.open(cutout_out) as cim:
+                bbox = cim.getbbox()
+                if bbox and bbox[3] < cim.height:
+                    cim = cim.crop((0, 0, cim.width, bbox[3]))
+                    cim.save(cutout_out)
+                if cim.width < 1080:
+                    scale = 1280.0 / max(1, cim.width)
+                    new_size = (1280, int(round(cim.height * scale)))
+                    up = cim.resize(new_size, Image.Resampling.LANCZOS).filter(
+                        ImageFilter.UnsharpMask(radius=1.0, percent=70, threshold=3)
+                    )
+                    up.save(cutout_out)
+            face_box = detect_cutout_face_box(cutout_out)
         meta: dict[str, Any] = {"face_box": face_box, "bg_attribution": ""}
         bg_choice = (job.get("background_choice") or "auto").strip()
         custom_bg = next(iter(list(job_dir.glob("bg_custom.*"))), None)
@@ -678,15 +682,27 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
 
     if stage == "render":
         from src.script.schema import Storyboard
+        from src.script.validators import _collect_allowed_numbers_from_calcs, validate_beat_visual_numbers
 
         sb = Storyboard.model_validate_json((job_dir / "script.json").read_text(encoding="utf-8"))
         sync_data = json.loads((job_dir / "sync.json").read_text(encoding="utf-8"))
         cut_meta = json.loads((job_dir / "cutout_meta.json").read_text(encoding="utf-8"))
         calc_results = [c.result for c in getattr(sb, "calculations", [])]
+        allowed_nums = _collect_allowed_numbers_from_calcs(sb.calculations) if sb.calculations else None
+        scene_by_id = {s.id: s for s in sb.scenes}
         for b in sync_data.get("beats", []):
             norm_comp, norm_data = _normalize_card_for_remotion(
                 b["component"], b.get("data", {}), b.get("beat", "point"), b.get("caption", ""), b.get("header", ""), calc_results
             )
+            if allowed_nums is not None and norm_comp not in ("StoryVisualCard", "TermCard"):
+                base_sid = str(b.get("sentenceId") or "").split("_")[0]
+                src_scene = scene_by_id.get(base_sid)
+                spoken_ctx = f"{b.get('caption', '')} {b.get('header', '')} {src_scene.english_text if src_scene else ''}"
+                try:
+                    validate_beat_visual_numbers(spoken_ctx, norm_data, allowed_nums)
+                except ValueError:
+                    norm_comp = "TermCard"
+                    norm_data = {"term": b.get("tag", "INFO"), "expansion": b.get("header", ""), "meaning": b.get("caption", "")}
             b["component"] = norm_comp
             b["data"] = norm_data
 

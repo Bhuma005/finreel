@@ -398,4 +398,36 @@ def test_ssrf_blocked_and_fd_formula_matches_compounding(tmp_path: Path) -> None
     assert "private" in bad.json()["detail"].lower()
 
 
+def test_faceless_job_settings_traversal_and_indian_grouping(tmp_path: Path) -> None:
+    import pytest
+    from src.script.generator import _select_best_hook
+    from src.script.validators import validate_indian_number_format
+
+    with pytest.raises(ValueError):
+        validate_indian_number_format("100,00,000")
+
+    picked = _select_best_hook([
+        "Do you have 5 things?",
+        "Why does ₹5,000 disappear every month?",
+    ])
+    assert picked == "Why does ₹5,000 disappear every month?"
+
+    app = create_app(db_path=tmp_path / "jobs.db", outputs_root=tmp_path / "outputs" / "jobs", start_worker=False)
+    client = TestClient(app)
+
+    faceless = client.post(
+        "/api/jobs",
+        data={"idea": "₹100 daily habit", "mode": "story", "avatar_pos": "none"},
+    )
+    assert faceless.status_code == 200
+    assert faceless.json()["photo_info"]["faceless"] is True
+
+    bad_cfg = client.post(
+        "/api/settings",
+        json={"voice_ref_dir": "../../Windows", "music_dir": "music"},
+    )
+    assert bad_cfg.status_code == 400
+
+
+
 
