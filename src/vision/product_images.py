@@ -260,8 +260,8 @@ def extract_unique_story_visuals(
 
 
 def _extract_clause_points(english_text: str) -> list[str]:
-    """Split a narration sentence into clean readable key points without mid-word truncation."""
-    raw_parts = [p.strip(" .,;:") for p in re.split(r"[,;]+|\band\b", english_text) if len(p.strip()) > 12]
+    """Split a narration sentence into clean readable key points without breaking inside numbers like ₹1,000."""
+    raw_parts = [p.strip(" .,;:") for p in re.split(r"(?<!\d),(?!\d)|;+|\band\b", english_text) if len(p.strip()) > 12]
     return [p[0].upper() + p[1:] if p else p for p in raw_parts[:3]]
 
 
@@ -271,8 +271,11 @@ def build_script_matched_visuals(
     beat: str,
     used_queries: set[str] | None = None,
 ) -> list[tuple[str, dict[str, Any], str]]:
-    """Build voice-matched StoryVisualCards (with bulk online image queries + full text) and motion cards."""
-    from src.vision.online_images import build_image_queries_for_sentence
+    """Build voice-matched StoryVisualCards and motion cards, preferring motion cards for abstract beats."""
+    from src.vision.online_images import CONCRETE_VISUAL_TERMS, build_image_queries_for_sentence
+
+    words_low = set(re.findall(r"[a-zA-Z]{3,}", f"{english_text} {caption}".lower()))
+    has_concrete_visual = any(w in CONCRETE_VISUAL_TERMS for w in words_low)
 
     queries = build_image_queries_for_sentence(english_text, caption, count=3)
     used = used_queries if used_queries is not None else set()
@@ -298,9 +301,12 @@ def build_script_matched_visuals(
         )
     ]
 
-    # Alternate 50/50: Photo -> Motion Graph -> Photo -> Motion Graph
+    # Alternate 50/50: Photo -> Motion Graph -> Photo -> Motion Graph (prefer Motion Graph first if abstract)
     m_comp, m_data = build_motion_card_for_sentence(english_text, caption, beat, variant_idx=0)
-    cards.append((m_comp, m_data, caption))
+    if not has_concrete_visual:
+        cards.insert(0, (m_comp, m_data, caption))
+    else:
+        cards.append((m_comp, m_data, caption))
 
     if len(queries) >= 2:
         sec_q = next((q for q in queries[1:] if q not in used), queries[1])

@@ -69,7 +69,7 @@ CONCRETE_VISUAL_TERMS: dict[str, str] = {
     "officer": "banker office desk",
     "employee": "office worker desk",
     "loan": "loan contract signature",
-    "millionaire": "wealthy businessman suit",
+    "millionaire": "gold coins wealth",
     "suit": "luxury tailored suit",
     "clothes": "simple casual clothes",
     "faded": "old worn clothes",
@@ -79,8 +79,13 @@ CONCRETE_VISUAL_TERMS: dict[str, str] = {
     "smartphone": "modern smartphone",
     "village": "rural village street",
     "wealth": "gold coins wealth",
-    "money": "currency cash notes",
-    "cash": "cash currency notes",
+    "money": "indian rupee coins",
+    "cash": "indian rupee notes",
+    "bonus": "gold coins desk",
+    "company": "modern office building",
+    "startup": "laptop notebook desk",
+    "business": "modern office desk",
+    "shopping": "shopping bags retail",
     "crore": "indian rupee wealth",
     "savings": "savings jar coins",
     "car": "luxury sedan car",
@@ -88,9 +93,9 @@ CONCRETE_VISUAL_TERMS: dict[str, str] = {
     "coffee": "coffee cup desk",
     "shop": "local retail shop",
     "house": "modern home house",
-    "lifestyle": "luxury lifestyle shopping",
-    "appearance": "business portrait suit",
-    "investor": "stock market investor",
+    "lifestyle": "luxury shopping bags",
+    "appearance": "luxury watch desk",
+    "investor": "stock market chart laptop",
     "chart": "financial growth chart",
     "gold": "gold bullion coins",
     "inflation": "grocery prices shopping cart",
@@ -126,18 +131,12 @@ NOISE_WORDS = {
 
 
 def build_image_query_from_sentence(english_text: str, caption: str = "") -> str:
-    """Extract 2-3 concrete visual search terms from a narration sentence."""
+    """Extract a concrete visual search query from a narration sentence (avoid abstract narrative words)."""
     words = re.findall(r"[a-zA-Z]{3,}", f"{english_text} {caption}".lower())
     for w in words:
         if w in CONCRETE_VISUAL_TERMS:
             return CONCRETE_VISUAL_TERMS[w]
-    chosen: list[str] = []
-    for w in words:
-        if w not in STOPWORDS and w not in chosen:
-            chosen.append(w)
-        if len(chosen) >= 3:
-            break
-    return " ".join(chosen) if chosen else "business finance office"
+    return "financial planning notebook"
 
 
 def build_image_queries_for_sentence(

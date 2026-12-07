@@ -171,3 +171,15 @@ def test_find_library_photo_for_theme_excludes_used(tmp_path: Path, monkeypatch)
     assert p1.resolve() != p2.resolve()
 
 
+def test_clause_split_preserves_indian_numbers_and_abstract_beats_prefer_motion() -> None:
+    from src.vision.online_images import build_image_query_from_sentence
+    from src.vision.product_images import _extract_clause_points, build_script_matched_visuals
+
+    clauses = _extract_clause_points("I never saw ₹1,000 as pocket money, I saw an opportunity.")
+    assert all(not c.startswith("000") for c in clauses)
+    assert build_image_query_from_sentence("Five years later, Ravi had nothing", "5 Years Later") == "financial planning notebook"
+    cards = build_script_matched_visuals("Five years later, nothing remained.", "5 Years Later", "concept")
+    assert cards[0][0] != "StoryVisualCard"
+
+
+
