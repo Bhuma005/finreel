@@ -415,6 +415,7 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
     if stage == "script":
         from src.script.generator import generate_reel_storyboard
         from src.script.llm import GeminiAdapter, GroqAdapter
+        from src.script.validators import check_formulaic_story, check_storyboard_similarity
 
         if os.environ.get("GEMINI_API_KEY", "").strip():
             adapter = GeminiAdapter()
@@ -422,15 +423,43 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             adapter = GroqAdapter()
         else:
             raise ValueError("Neither GEMINI_API_KEY nor GROQ_API_KEY is set in environment.")
+
+        recent_sbs: list[dict[str, Any]] = []
+        jobs_root = job_dir.parent
+        if jobs_root.is_dir():
+            prev_dirs = sorted(
+                (d for d in jobs_root.iterdir() if d.is_dir() and d.name != job["id"] and (d / "script.json").is_file()),
+                key=lambda d: d.stat().st_mtime,
+                reverse=True,
+            )
+            for pd in prev_dirs[:10]:
+                try:
+                    recent_sbs.append(json.loads((pd / "script.json").read_text(encoding="utf-8")))
+                except Exception:
+                    continue
+        last_fmt = str(recent_sbs[0].get("format_id") or "") if recent_sbs else None
+        req_fmt = (job.get("format_id") or "auto").strip()
+        if req_fmt != "auto" and last_fmt and req_fmt == last_fmt:
+            raise ValueError(f"Format '{req_fmt}' was used on the previous video. Pick a different format or Auto.")
+
         note_file = job_dir / "stage_note.txt"
         note_file.write_text("Writing English & Telugu script...", encoding="utf-8")
+        src_list = [s.strip() for s in str(job.get("sources") or "").split(",") if s.strip()] or None
         sb, _ = generate_reel_storyboard(
             job["idea"],
             adapter=adapter,
             mode=job.get("mode", "auto"),
             seed=abs(hash(job["id"])) % 6 + 1,
+            format_id=None if req_fmt == "auto" else req_fmt,
+            last_format=last_fmt,
+            creator_take=job.get("creator_take") or "",
+            sources=src_list,
         )
-        note_file.unlink(missing_ok=True)
+        sim_warnings = check_storyboard_similarity(sb, recent_sbs) + check_formulaic_story(job["idea"])
+        if sim_warnings:
+            note_file.write_text(" | ".join(sim_warnings[:2]), encoding="utf-8")
+        else:
+            note_file.unlink(missing_ok=True)
         (job_dir / "script.json").write_text(sb.model_dump_json(indent=2), encoding="utf-8")
         return None
 
@@ -769,6 +798,8 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             "cornerAvatarPosition": "top-right" if av_pos == "top-right" else "top-left",
             "channelName": settings.get("channel_name") or "@FinReelTelugu",
             "disclaimerText": settings.get("disclaimer_text") or "Educational purposes only • Not investment advice",
+            "layoutMode": getattr(sb, "layout_mode", "classic-card"),
+            "sources": getattr(sb, "sources", []),
             "cutoutFaceBox": cut_meta["face_box"],
             "beats": sync_data["beats"],
         }
@@ -846,7 +877,11 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             lines.append(f"Background: {cut_meta['bg_attribution']}")
         for cred in cut_meta.get("online_credits", []):
             lines.append(f"Scene Image: {cred}")
+        if getattr(sb, "sources", None):
+            lines.append(f"Sources: {', '.join(sb.sources)}")
+        lines.append("Voice Disclosure: Narration generated using AI text-to-speech (Indic Tiny TTS).")
         lines.append("Educational only, not investment advice.")
+        lines.append("Upload Reminder: Check YouTube's 'Altered or synthetic content' disclosure toggle if applicable.")
         meta_out.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return {"video_path": str(vid_out), "metadata_path": str(meta_out)}
 

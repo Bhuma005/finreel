@@ -100,6 +100,9 @@ def create_app(
         aspect_ratio: str = Form("9:16"),
         avatar_pos: str = Form("top-left"),
         card_scale: float = Form(1.0),
+        format_id: str = Form("auto"),
+        creator_take: str = Form(""),
+        sources: str = Form(""),
         photo: UploadFile | None = File(None),
         bg_photo: UploadFile | None = File(None),
     ) -> JSONResponse:
@@ -107,6 +110,11 @@ def create_app(
 
         if not idea.strip():
             raise HTTPException(status_code=400, detail="Idea cannot be empty.")
+        if not creator_take.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Please enter 1–2 lines of your own take or worked example before generating.",
+            )
 
         settings = db.get_settings()
         default_photo = Path(settings.get("default_photo_path") or "")
@@ -133,6 +141,9 @@ def create_app(
             aspect_ratio=aspect_ratio,
             avatar_pos=avatar_pos,
             card_scale=card_scale,
+            format_id=format_id,
+            creator_take=creator_take,
+            sources=sources,
         )
         job_dir = Path(job["job_dir"])
         max_upload_bytes = 15 * 1024 * 1024

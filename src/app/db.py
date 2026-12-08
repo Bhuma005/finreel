@@ -86,6 +86,12 @@ class JobDatabase:
                 conn.execute("ALTER TABLE jobs ADD COLUMN avatar_pos TEXT NOT NULL DEFAULT 'top-left'")
             if "card_scale" not in cols:
                 conn.execute("ALTER TABLE jobs ADD COLUMN card_scale REAL NOT NULL DEFAULT 1.0")
+            if "format_id" not in cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN format_id TEXT NOT NULL DEFAULT 'auto'")
+            if "creator_take" not in cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN creator_take TEXT NOT NULL DEFAULT ''")
+            if "sources" not in cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN sources TEXT NOT NULL DEFAULT ''")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS settings (
@@ -131,6 +137,9 @@ class JobDatabase:
         aspect_ratio: str = "9:16",
         avatar_pos: str = "top-left",
         card_scale: float = 1.0,
+        format_id: str = "auto",
+        creator_take: str = "",
+        sources: str = "",
     ) -> dict[str, Any]:
         jid = job_id or f"job_{uuid.uuid4().hex[:8]}"
         job_dir = Path(outputs_root) / jid
@@ -146,13 +155,16 @@ class JobDatabase:
         clean_ar = aspect_ratio if aspect_ratio in ("9:16", "16:9", "1:1") else "9:16"
         clean_av = avatar_pos if avatar_pos in ("top-left", "top-right", "none") else "top-left"
         clean_cs = max(0.85, min(1.12, float(card_scale or 1.0)))
+        clean_fmt = (format_id or "auto").strip()
+        clean_take = (creator_take or "").strip()
+        clean_src = (sources or "").strip()
         with self._lock, self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO jobs (id, idea, mode, plan_only, caption_style, background_choice, music_choice, caption_language, headline_language, voice_speed, aspect_ratio, avatar_pos, card_scale, photo_path, status, last_completed_stage, error, job_dir, video_path, metadata_path, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', '', '', ?, '', '', ?, ?)
+                INSERT INTO jobs (id, idea, mode, plan_only, caption_style, background_choice, music_choice, caption_language, headline_language, voice_speed, aspect_ratio, avatar_pos, card_scale, format_id, creator_take, sources, photo_path, status, last_completed_stage, error, job_dir, video_path, metadata_path, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', '', '', ?, '', '', ?, ?)
                 """,
-                (jid, idea.strip(), clean_mode, 1 if plan_only else 0, clean_cap, clean_bg, clean_mus, clean_cl, clean_hl, clean_spd, clean_ar, clean_av, clean_cs, str(photo_path), str(job_dir), now, now),
+                (jid, idea.strip(), clean_mode, 1 if plan_only else 0, clean_cap, clean_bg, clean_mus, clean_cl, clean_hl, clean_spd, clean_ar, clean_av, clean_cs, clean_fmt, clean_take, clean_src, str(photo_path), str(job_dir), now, now),
             )
             conn.commit()
         return self.get_job(jid)  # type: ignore[return-value]

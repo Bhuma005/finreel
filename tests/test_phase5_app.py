@@ -153,7 +153,7 @@ def test_api_photo_validation_llm_limit_settings_disk_and_cleanup(tmp_path: Path
     # Reject small photo
     r_small = client.post(
         "/api/jobs",
-        data={"idea": "SIP vs RD"},
+        data={"idea": "SIP vs RD", "creator_take": "My ₹5,000 SIP check"},
         files={"photo": ("small.png", _sharp_photo_bytes(200, 200), "image/png")},
     )
     assert r_small.status_code == 400
@@ -162,7 +162,7 @@ def test_api_photo_validation_llm_limit_settings_disk_and_cleanup(tmp_path: Path
     # Reject blurry photo
     r_blur = client.post(
         "/api/jobs",
-        data={"idea": "SIP vs RD"},
+        data={"idea": "SIP vs RD", "creator_take": "My ₹5,000 SIP check"},
         files={"photo": ("blur.png", _blurry_photo_bytes(600, 600), "image/png")},
     )
     assert r_blur.status_code == 400
@@ -171,7 +171,7 @@ def test_api_photo_validation_llm_limit_settings_disk_and_cleanup(tmp_path: Path
     # Accept sharp photo -> hits 429 friendly message -> retry succeeds
     r_ok = client.post(
         "/api/jobs",
-        data={"idea": "SIP vs RD"},
+        data={"idea": "SIP vs RD", "creator_take": "My ₹5,000 SIP check"},
         files={"photo": ("sharp.png", _sharp_photo_bytes(600, 600), "image/png")},
     )
     assert r_ok.status_code == 200
@@ -360,6 +360,7 @@ def test_none_background_and_music_options(tmp_path: Path) -> None:
         data={
             "idea": "₹5,000/mo SIP vs Bank RD for 10 years",
             "mode": "math",
+            "creator_take": "My ₹5,000 comparison",
             "background_choice": "none",
             "music_choice": "none",
         },
@@ -384,7 +385,7 @@ def test_ssrf_blocked_and_fd_formula_matches_compounding(tmp_path: Path) -> None
     client = TestClient(app)
     res = client.post(
         "/api/jobs",
-        data={"idea": "₹5,000/mo SIP vs Bank RD for 10 years", "mode": "math"},
+        data={"idea": "₹5,000/mo SIP vs Bank RD for 10 years", "mode": "math", "creator_take": "My ₹5,000 check"},
         files={"photo": ("creator.png", _sharp_photo_bytes(), "image/png")},
     )
     job = res.json()["job"]
@@ -417,7 +418,7 @@ def test_faceless_job_settings_traversal_and_indian_grouping(tmp_path: Path) -> 
 
     faceless = client.post(
         "/api/jobs",
-        data={"idea": "₹100 daily habit", "mode": "story", "avatar_pos": "none"},
+        data={"idea": "₹100 daily habit", "mode": "story", "avatar_pos": "none", "creator_take": "My ₹100 chai test"},
     )
     assert faceless.status_code == 200
     assert faceless.json()["photo_info"]["faceless"] is True
@@ -491,6 +492,56 @@ def test_secret_redaction_openverse_filters_and_token_auth(tmp_path: Path, monke
     ui_html = client.get("/").text
     assert "initAuthFetch" in ui_html
     assert "finreel_access_token" in ui_html
+
+
+def test_six_formats_originality_similarity_and_disclosures(tmp_path: Path) -> None:
+    from src.script.formats import FORMAT_LIBRARY, pick_next_format
+    from src.script.schema import Metadata, Scene, Storyboard, VarietyStyle
+    from src.script.validators import check_formulaic_story, check_storyboard_similarity
+
+    assert len(FORMAT_LIBRARY) >= 6
+    assert len({f.layout_mode for f in FORMAT_LIBRARY.values()}) == 6
+    for fid in FORMAT_LIBRARY:
+        nxt = pick_next_format(last_format=fid, seed=0)
+        assert nxt.format_id != fid
+
+    app = create_app(db_path=tmp_path / "jobs.db", outputs_root=tmp_path / "outputs" / "jobs", start_worker=False)
+    client = TestClient(app)
+    missing_take = client.post(
+        "/api/jobs",
+        data={"idea": "SIP vs RD", "avatar_pos": "none", "creator_take": "   "},
+    )
+    assert missing_take.status_code == 400
+    assert "own take" in missing_take.json()["detail"].lower()
+
+    assert check_formulaic_story("A millionaire in faded clothes walked into a bank") != []
+    fmt = FORMAT_LIBRARY["myth_vs_fact"]
+    sb = Storyboard(
+        idea="Test myth",
+        title="Myth vs Fact Test",
+        format_id=fmt.format_id,
+        layout_mode=fmt.layout_mode,
+        creator_take="My personal observation",
+        sources=["RBI", "SEBI Investor Education"],
+        beats=list(fmt.beats),
+        scenes=[
+            Scene(
+                id=f"s{i}",
+                beat=b,
+                english_text="Why do 80% of savers miss inflation?",
+                telugu_text="తెలుగు",
+                voice_text="తెలుగు",
+                english_caption="Check inflation",
+                component="MythFact" if i == 1 else "BigNumber",
+            )
+            for i, b in enumerate(fmt.beats, start=1)
+        ],
+        style=VarietyStyle(seed=1, palette_variant="classic-cream", font_pairing="cormorant-dm", motion_style="smooth-glide", photo_motion_direction="zoom-in"),
+        metadata=Metadata(title="Test", description="Test summary. Educational only, not investment advice.", hashtags=["#a", "#b", "#c", "#d", "#e"]),
+    )
+    sim_warnings = check_storyboard_similarity(sb, [sb.model_dump()])
+    assert any("repeats the immediately previous video" in w for w in sim_warnings)
+
 
 
 

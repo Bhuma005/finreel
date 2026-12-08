@@ -97,6 +97,8 @@ export type SyncedReelProps = {
   showSafeAreaGuide?: boolean;
   channelName?: string;
   disclaimerText?: string;
+  layoutMode?: "classic-card" | "split-screen" | "dark-kinetic" | "editorial-banner" | "presenter-side" | "minimal-grid";
+  sources?: string[];
   transitionPair?: [TransitionType, TransitionType];
   loopFriendlyEnding?: boolean;
   cutoutFaceBox?: CutoutFaceBox;
@@ -263,6 +265,7 @@ const VisualScene: React.FC<{
   isLastInRun: boolean;
   isFinalBeat?: boolean;
   cardScale?: number;
+  layoutMode?: string;
 }> = ({
   beat,
   runIndex,
@@ -272,16 +275,34 @@ const VisualScene: React.FC<{
   isLastInRun,
   isFinalBeat = false,
   cardScale = 1.0,
+  layoutMode = "classic-card",
 }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames, width, height } = useVideoConfig();
   const isWide = width > height;
   const isSquare = width === height;
 
-  // One consistent background per visual run (no mid-topic flips)
-  const isCreamBg = runIndex % 2 === 0;
-  const bg = isCreamBg ? PALETTE.cream : PALETTE.darkSlate;
+  // Distinct visual background & styling per format layoutMode
+  const isCreamBg = layoutMode === "editorial-banner" || layoutMode === "minimal-grid" || (layoutMode === "classic-card" && runIndex % 2 === 0);
+  const bg =
+    layoutMode === "editorial-banner"
+      ? "#F4EDE0"
+      : layoutMode === "dark-kinetic"
+      ? "#0F1219"
+      : layoutMode === "presenter-side"
+      ? "#161B26"
+      : isCreamBg
+      ? PALETTE.cream
+      : PALETTE.darkSlate;
   const fg = isCreamBg ? PALETTE.nearBlack : PALETTE.cream;
+  const bgImage =
+    layoutMode === "split-screen"
+      ? "linear-gradient(180deg, #151924 0%, #151924 44%, #F7F5F0 44%, #F7F5F0 100%)"
+      : layoutMode === "minimal-grid"
+      ? "radial-gradient(rgba(20, 21, 27, 0.08) 1.5px, transparent 1.5px)"
+      : layoutMode === "dark-kinetic"
+      ? "radial-gradient(circle at 50% 35%, rgba(232, 93, 63, 0.16), transparent 65%)"
+      : undefined;
 
   // Content-swap timing (slide-up):
   // - Incoming content slides up with slight overshoot over first 8 frames (0.27s)
@@ -313,6 +334,8 @@ const VisualScene: React.FC<{
     <AbsoluteFill
       style={{
         backgroundColor: bg,
+        backgroundImage: bgImage,
+        backgroundSize: layoutMode === "minimal-grid" ? "32px 32px" : undefined,
         color: fg,
         paddingTop: isWide ? 110 : isSquare ? 130 : 270,
         paddingBottom: isWide ? 140 : isSquare ? 150 : SAFE_AREA.bottom + 80,
@@ -949,6 +972,8 @@ export const SyncedReel: React.FC<SyncedReelProps> = ({
   showSafeAreaGuide = false,
   channelName = "@FinReelTelugu",
   disclaimerText = "Educational purposes only • Not investment advice",
+  layoutMode = "classic-card",
+  sources = [],
   loopFriendlyEnding = false,
   cutoutFaceBox = { centerYFrac: 0.471, centerXFrac: 0.554 },
 }) => {
@@ -1065,6 +1090,7 @@ export const SyncedReel: React.FC<SyncedReelProps> = ({
                 isLastInRun={isLastInSameMode}
                 isFinalBeat={isFinalBeat}
                 cardScale={cardScale}
+                layoutMode={layoutMode}
               />
             )}
           </Sequence>
@@ -1135,6 +1161,32 @@ export const SyncedReel: React.FC<SyncedReelProps> = ({
         {disclaimerText}
       </div>
 
+      {sources && sources.length > 0 ? (
+        <div
+          style={{
+            position: "absolute",
+            top: 96,
+            left: 46,
+            maxWidth: 480,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+            padding: "5px 14px",
+            borderRadius: 999,
+            backgroundColor: "rgba(15, 17, 23, 0.56)",
+            border: "1px solid rgba(255, 255, 255, 0.16)",
+            color: "rgba(255, 255, 255, 0.86)",
+            fontFamily: FONTS.mono,
+            fontSize: 18,
+            fontWeight: 700,
+            pointerEvents: "none",
+            zIndex: 45,
+          }}
+        >
+          {`Source: ${sources.slice(0, 2).join(" • ")}`}
+        </div>
+      ) : null}
+
       <SafeAreaGuide visible={showSafeAreaGuide} />
     </AbsoluteFill>
   );
@@ -1197,7 +1249,8 @@ const VisualSceneSequence: React.FC<{
   isLastInRun: boolean;
   isFinalBeat: boolean;
   cardScale?: number;
-}> = ({ beat, runIndex, hasTopLeftAvatar, headlineLanguage, transitionIn, isLastInRun, isFinalBeat, cardScale }) => {
+  layoutMode?: string;
+}> = ({ beat, runIndex, hasTopLeftAvatar, headlineLanguage, transitionIn, isLastInRun, isFinalBeat, cardScale, layoutMode }) => {
   const containerStyle = useContainerTransition(transitionIn);
   return (
     <AbsoluteFill style={containerStyle}>
@@ -1210,6 +1263,7 @@ const VisualSceneSequence: React.FC<{
         isLastInRun={isLastInRun}
         isFinalBeat={isFinalBeat}
         cardScale={cardScale}
+        layoutMode={layoutMode}
       />
     </AbsoluteFill>
   );

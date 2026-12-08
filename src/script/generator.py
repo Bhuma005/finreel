@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.script.finance import run_calculation
+from src.script.formats import FORMAT_LIBRARY, ReelFormat, pick_next_format
 from src.script.length_fit import check_word_budget, count_words
 from src.script.llm import LLMAdapter, LLMResponse
 from src.script.schema import REQUIRED_DISCLAIMER, CalculationRecord, Metadata, Storyboard
@@ -18,10 +19,12 @@ from src.script.validators import (
 )
 from src.script.variety import pick_variety_style, validate_variety
 
-SYSTEM_ENGLISH_STORYBOARD = """You are a senior Indian personal-finance educator writing a 45-50 second vertical reel.
+SYSTEM_ENGLISH_STORYBOARD = """You are a finance student explaining personal finance concepts clearly using public official sources (RBI, SEBI, AMFI, Income Tax India) for a 45-50 second Telugu-friendly vertical reel.
+Speak as a fellow learner sharing public data — NEVER pose as an expert or personal advisor.
 Return ONLY a valid JSON object matching this exact structure:
 {
   "title": "Short punchy title (max 70 chars)",
+  "sources": ["SEBI Investor Education", "AMFI India"],
   "hook_options": [
     "Hook option 1 (<=12 words, concrete number or specific question)",
     "Hook option 2 (<=12 words, concrete number or specific question)",
@@ -252,13 +255,14 @@ def _example_signature(calculations: list[CalculationRecord]) -> tuple:
     return tuple((c.calc_type, tuple(sorted(c.inputs.items()))) for c in calculations)
 
 
-SYSTEM_STORY_STORYBOARD = """You are a master Indian personal-finance storyteller writing a 45-50 second vertical reel.
+SYSTEM_STORY_STORYBOARD = """You are a finance student and storyteller sharing an educational money story using public principles (never pose as a financial expert or advisor) for a 45-50 second vertical reel.
 If the user gave a full story, PRESERVE their exact characters, plot, amounts, and moral faithfully.
-If the user gave a short story idea, craft a vivid, relatable story around it.
+If the user gave a short story idea, craft a distinct, non-cliché story around it.
 Do NOT invent fake investment formulas or calculations. Focus on the story, emotions, and lesson.
 Return ONLY a valid JSON object matching this exact structure:
 {
   "title": "Short punchy story title (max 70 chars)",
+  "sources": ["RBI Financial Literacy", "SEBI Investor Education"],
   "hook_options": [
     "Hook option 1 (<=12 words, intriguing story opening)",
     "Hook option 2 (<=12 words, intriguing story opening)",
@@ -425,14 +429,29 @@ def _run_telugu_step_b(
     return telugu_by_id, step_b_secs, prompt_tok, comp_tok
 
 
+def _resolve_reel_format(
+    format_id: str | None = None,
+    last_format: str | None = None,
+    seed: int = 1,
+) -> ReelFormat:
+    if format_id and format_id in FORMAT_LIBRARY:
+        return FORMAT_LIBRARY[format_id]  # type: ignore[index]
+    return pick_next_format(last_format=last_format, seed=seed)
+
+
 def generate_story_storyboard(
     idea: str,
     adapter: LLMAdapter,
     seed: int = 1,
     max_attempts: int = 2,
+    format_id: str | None = None,
+    last_format: str | None = None,
+    creator_take: str = "",
+    sources: list[str] | None = None,
 ) -> tuple[Storyboard, GenerationStats]:
     """Generate a story-driven Storyboard preserving the user's narrative (no forced math)."""
     style = pick_variety_style(seed)
+    chosen_fmt = _resolve_reel_format(format_id=format_id, last_format=last_format, seed=seed)
     total_prompt_tok = 0
     total_comp_tok = 0
     step_a_secs = 0.0
@@ -443,6 +462,9 @@ def generate_story_storyboard(
     for attempt in range(1, max_attempts + 1):
         attempts = attempt
         user_prompt = f"Story / Reel Input:\n{idea}\n"
+        if creator_take.strip():
+            user_prompt += f"\nCreator's Original Take / Worked Example (include in script):\n{creator_take.strip()}\n"
+        user_prompt += f"\nTarget Format: {chosen_fmt.label} (beats: {list(chosen_fmt.beats)}, preferred cards: {list(chosen_fmt.preferred_cards)})\n"
         if feedback:
             user_prompt += f"\nFix these validation errors from the previous attempt:\n{feedback}"
 
@@ -482,9 +504,14 @@ def generate_story_storyboard(
         for s in raw_plan["scenes"]
     ]
     meta_dict = _ensure_disclaimer(dict(raw_plan.get("metadata", {})), fallback_title=raw_plan.get("title", idea[:60]))
+    resolved_sources = [str(x).strip() for x in (sources or raw_plan.get("sources") or ["RBI Financial Literacy", "SEBI Investor Education"]) if str(x).strip()][:3]
     storyboard = Storyboard(
         idea=idea,
         title=raw_plan["title"],
+        format_id=chosen_fmt.format_id,
+        layout_mode=chosen_fmt.layout_mode,
+        creator_take=creator_take.strip(),
+        sources=resolved_sources or ["SEBI Investor Education"],
         hook_options=raw_plan["hook_options"],
         beats=raw_plan["beats"],
         scenes=final_scenes,
@@ -530,12 +557,35 @@ def generate_reel_storyboard(
     seed: int = 1,
     max_attempts: int = 2,
     avoid_examples: set[tuple] | None = None,
+    format_id: str | None = None,
+    last_format: str | None = None,
+    creator_take: str = "",
+    sources: list[str] | None = None,
 ) -> tuple[Storyboard, GenerationStats]:
     """Route to Story Mode or Finance Math Mode (auto-analyzing prompt when mode='auto')."""
     chosen = detect_prompt_mode(idea) if mode == "auto" else mode
     if chosen == "story":
-        return generate_story_storyboard(idea, adapter=adapter, seed=seed, max_attempts=max_attempts)
-    return generate_storyboard(idea, adapter=adapter, seed=seed, max_attempts=max_attempts, avoid_examples=avoid_examples)
+        return generate_story_storyboard(
+            idea,
+            adapter=adapter,
+            seed=seed,
+            max_attempts=max_attempts,
+            format_id=format_id,
+            last_format=last_format,
+            creator_take=creator_take,
+            sources=sources,
+        )
+    return generate_storyboard(
+        idea,
+        adapter=adapter,
+        seed=seed,
+        max_attempts=max_attempts,
+        avoid_examples=avoid_examples,
+        format_id=format_id,
+        last_format=last_format,
+        creator_take=creator_take,
+        sources=sources,
+    )
 
 
 def generate_storyboard(
@@ -544,9 +594,14 @@ def generate_storyboard(
     seed: int = 1,
     max_attempts: int = 2,
     avoid_examples: set[tuple] | None = None,
+    format_id: str | None = None,
+    last_format: str | None = None,
+    creator_take: str = "",
+    sources: list[str] | None = None,
 ) -> tuple[Storyboard, GenerationStats]:
     """Generate and validate a complete Storyboard in two steps (English -> Telugu + voice_text)."""
     style = pick_variety_style(seed)
+    chosen_fmt = _resolve_reel_format(format_id=format_id, last_format=last_format, seed=seed)
     total_prompt_tok = 0
     total_comp_tok = 0
     step_a_secs = 0.0
@@ -559,6 +614,9 @@ def generate_storyboard(
     for attempt in range(1, max_attempts + 1):
         attempts = attempt
         user_prompt = f"Topic idea: {idea}\n"
+        if creator_take.strip():
+            user_prompt += f"Creator's Original Take / Worked Example (include in script): {creator_take.strip()}\n"
+        user_prompt += f"Target Format: {chosen_fmt.label} (beats: {list(chosen_fmt.beats)}, preferred cards: {list(chosen_fmt.preferred_cards)})\n"
         if avoid_examples:
             used_str = "; ".join(str(sig) for sig in list(avoid_examples)[:5])
             user_prompt += (
@@ -686,9 +744,14 @@ def generate_storyboard(
         )
 
     meta_dict = _ensure_disclaimer(dict(raw_plan.get("metadata", {})), fallback_title=raw_plan.get("title", idea))
+    resolved_sources = [str(x).strip() for x in (sources or raw_plan.get("sources") or ["AMFI India", "SEBI Investor Education"]) if str(x).strip()][:3]
     storyboard = Storyboard(
         idea=idea,
         title=raw_plan.get("title", idea),
+        format_id=chosen_fmt.format_id,
+        layout_mode=chosen_fmt.layout_mode,
+        creator_take=creator_take.strip(),
+        sources=resolved_sources or ["SEBI Investor Education"],
         hook_options=raw_plan.get("hook_options", []),
         beats=raw_plan.get("beats", ["hook", "problem", "concept", "example", "cta"]),
         scenes=final_scenes,

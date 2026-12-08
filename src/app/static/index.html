@@ -278,6 +278,29 @@
       </div>
 
       <div>
+        <label for="formatId">Video Format (Never Repeats Back-to-Back)</label>
+        <select id="formatId" style="width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:8px 10px;font:inherit;font-size:12px;">
+          <option value="auto" selected>Auto (Rotate 6 Formats — Never Repeat)</option>
+          <option value="myth_vs_fact">Myth vs Fact</option>
+          <option value="what_if_calculator">What-If Calculator</option>
+          <option value="case_study">Public Data Case Study</option>
+          <option value="rule_explainer">Rule Explainer + Sources</option>
+          <option value="mistake_checklist">Mistake Checklist</option>
+          <option value="comment_reply">Viewer Comment Reply</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="creatorTake">Your Original Take / Worked Example (Required, 1–2 lines)</label>
+        <input type="text" id="creatorTake" placeholder="e.g. In my own ₹5,000 budget check, food delivery took 24%..." />
+      </div>
+
+      <div>
+        <label for="sourcesInput">Official Sources (1–3 comma-separated)</label>
+        <input type="text" id="sourcesInput" value="SEBI Investor Education, AMFI India" placeholder="e.g. RBI, SEBI Investor Education, AMFI India" />
+      </div>
+
+      <div>
         <label for="photo">Creator Portrait Photo (min 480×480)</label>
         <div class="dropzone" id="dropzone" onclick="document.getElementById('photo').click()">
           <img id="photoPreview" alt="Preview" />
@@ -713,6 +736,9 @@ function previewSelectedMusic() {
 
 async function submitJob() {
   const rawIdea = document.getElementById('idea').value.trim();
+  const creatorTake = document.getElementById('creatorTake').value.trim();
+  const formatId = document.getElementById('formatId').value;
+  const sourcesVal = document.getElementById('sourcesInput').value.trim();
   const mode = document.getElementById('mode').value;
   const planOnly = document.getElementById('planOnly').checked;
   const batchMode = document.getElementById('batchMode').checked;
@@ -725,6 +751,7 @@ async function submitJob() {
   const photo = document.getElementById('photo').files[0];
   const bgFile = document.getElementById('bgFile').files[0];
   if (!rawIdea) return toast('Please enter an idea or story.', true);
+  if (!creatorTake) return toast('Please write 1–2 lines of your own take or worked example.', true);
   if (!photo && !hasDefaultPhoto) return toast('Please upload a portrait photo (or save a default in Settings).', true);
   const ideas = batchMode ? rawIdea.split(/\r?\n/).map(s => s.trim()).filter(Boolean) : [rawIdea];
   const btn = document.getElementById('genBtn');
@@ -746,6 +773,9 @@ async function submitJob() {
       fd.append('aspect_ratio', document.getElementById('aspectRatio').value);
       fd.append('avatar_pos', document.getElementById('avatarPos').value);
       fd.append('card_scale', document.getElementById('cardScale').value);
+      fd.append('format_id', formatId);
+      fd.append('creator_take', creatorTake);
+      fd.append('sources', sourcesVal);
       if (photo) fd.append('photo', photo);
       if (bgChoice === 'custom' && bgFile) fd.append('bg_photo', bgFile);
       const res = await fetch('/api/jobs', { method: 'POST', body: fd });

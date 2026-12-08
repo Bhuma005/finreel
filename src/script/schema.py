@@ -6,7 +6,33 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-BeatName = Literal["hook", "problem", "concept", "example", "cta"]
+from src.script.formats import FORMAT_LIBRARY, FormatId, LayoutMode
+
+BeatName = Literal[
+    "hook",
+    "problem",
+    "concept",
+    "example",
+    "cta",
+    "myth",
+    "reality",
+    "proof",
+    "question",
+    "calculation",
+    "comparison",
+    "setup",
+    "data",
+    "lesson",
+    "rule",
+    "formula",
+    "source_example",
+    "mistake_1",
+    "mistake_2",
+    "fix",
+    "viewer_question",
+    "breakdown",
+    "takeaway",
+]
 ComponentName = Literal[
     "BigNumber",
     "BarChart",
@@ -90,6 +116,10 @@ class Storyboard(BaseModel):
 
     idea: str = Field(..., min_length=2)
     title: str = Field(..., min_length=3)
+    format_id: FormatId = "rule_explainer"
+    layout_mode: LayoutMode = "classic-card"
+    creator_take: str = ""
+    sources: list[str] = Field(default_factory=lambda: ["SEBI Investor Education"])
     hook_options: list[str] = Field(default_factory=list)
     beats: list[BeatName]
     scenes: list[Scene] = Field(..., min_length=5)
@@ -100,10 +130,13 @@ class Storyboard(BaseModel):
 
     @model_validator(mode="after")
     def validate_beats_and_scenes(self) -> "Storyboard":
-        if tuple(self.beats) != REQUIRED_BEATS:
-            raise ValueError(f"beats must be {list(REQUIRED_BEATS)}, got {self.beats}")
+        expected = FORMAT_LIBRARY[self.format_id].beats
+        if tuple(self.beats) not in (REQUIRED_BEATS, expected):
+            raise ValueError(f"beats must be {list(expected)} or {list(REQUIRED_BEATS)}, got {self.beats}")
         scene_beats = {s.beat for s in self.scenes}
-        missing = [b for b in REQUIRED_BEATS if b not in scene_beats]
+        missing = [b for b in self.beats if b not in scene_beats]
         if missing:
             raise ValueError(f"Scenes missing required beats: {missing}")
+        if not self.sources or len(self.sources) > 3:
+            self.sources = (self.sources or ["SEBI Investor Education"])[:3]
         return self

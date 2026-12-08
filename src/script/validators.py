@@ -214,3 +214,55 @@ def validate_beat_visual_numbers(
             raise ValueError(
                 f"Narration-visual mismatch: visual shows '{num:g}' but sentence/caption does not mention it."
             )
+
+
+_FORMULAIC_TROPES = (
+    "faded clothes",
+    "torn clothes",
+    "millionaire in",
+    "drops a ₹500",
+    "two brothers",
+    "two strangers find",
+)
+
+
+def check_formulaic_story(idea_or_text: str) -> list[str]:
+    """Return warnings if a story uses overused formulaic tropes."""
+    low = idea_or_text.lower()
+    warnings: list[str] = []
+    for trope in _FORMULAIC_TROPES:
+        if trope in low:
+            warnings.append(f"Formulaic story trope detected ('{trope}'); use a distinct original angle.")
+    return warnings
+
+
+def check_storyboard_similarity(
+    storyboard: Storyboard,
+    recent_storyboards: list[dict[str, Any]],
+) -> list[str]:
+    """Compare a new storyboard against up to 10 recent videos (format, beats, components, hook)."""
+    warnings: list[str] = []
+    recent = recent_storyboards[:10]
+    if not recent:
+        return warnings
+
+    new_comps = [s.component for s in storyboard.scenes]
+    new_beats = [str(b) for b in storyboard.beats]
+    new_hook_words = set(re.findall(r"[a-z0-9₹]+", storyboard.scenes[0].english_text.lower()))
+
+    if recent[0].get("format_id") and recent[0].get("format_id") == storyboard.format_id:
+        warnings.append(f"Format '{storyboard.format_id}' repeats the immediately previous video.")
+
+    for idx, prev in enumerate(recent):
+        prev_scenes = prev.get("scenes") or []
+        prev_comps = [str(s.get("component", "")) for s in prev_scenes]
+        prev_beats = [str(b) for b in (prev.get("beats") or [])]
+        if prev_comps == new_comps and prev_beats == new_beats:
+            warnings.append(f"Exact beat + component sequence matches recent video #{idx + 1}.")
+        if prev_scenes:
+            prev_hook_words = set(re.findall(r"[a-z0-9₹]+", str(prev_scenes[0].get("english_text", "")).lower()))
+            if new_hook_words and prev_hook_words:
+                jaccard = len(new_hook_words & prev_hook_words) / len(new_hook_words | prev_hook_words)
+                if jaccard >= 0.7:
+                    warnings.append(f"Opening hook closely overlaps recent video #{idx + 1} ({int(jaccard * 100)}%).")
+    return warnings
