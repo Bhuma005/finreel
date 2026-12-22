@@ -1,0 +1,40 @@
+import React from 'react';
+import {AbsoluteFill, Audio, Img, interpolate, staticFile, useCurrentFrame} from 'remotion';
+import timing from './finance_timing.json';
+
+const sections = [
+  {start:0, title:'THE ₹100 QUESTION', caption:'Where does ₹100 a day really go?'},
+  {start:4, title:'ONE DAILY HABIT', caption:'Imagine spending ₹100 every day on a snack or delivery.'},
+  {start:11, title:'AFTER ONE WEEK', caption:'That is ₹700 in one week. Small payments can be easy to miss.'},
+  {start:18, title:'ONE MONTH', caption:'In a 30-day month, the same habit adds up to ₹3,000.'},
+  {start:25, title:'ZOOM OUT: ONE YEAR', caption:'₹100 × 365 days = ₹36,500 in one year.'},
+  {start:35, title:'WHAT THIS NUMBER MEANS', caption:'This is the total amount spent, with no interest or returns.'},
+  {start:42, title:'WHAT IF YOU HALVE IT?', caption:'Saving ₹50 a day adds up to ₹18,250 in one year.'},
+  {start:52, title:'MAKE IT YOUR CHOICE', caption:'Track your spending, choose what matters, and decide where your money goes.'},
+];
+const palette=['#101b2c','#f6f0e4','#17253e','#e5f2ed','#171f35','#fff3da','#e8ebfa','#11251f'];
+const rupee=(n:number)=>'₹'+Math.round(n).toLocaleString('en-IN');
+export const FinanceExplainer: React.FC = () => {
+ const f=useCurrentFrame(), t=f/24;
+ const index=Math.max(0,sections.findIndex((s,i)=>t>=timing.starts[i] && (i===sections.length-1 || t<timing.starts[i+1])));
+ const s=sections[index], local=f-timing.starts[index]*24, dark=[0,2,4,7].includes(index);
+ const pct=interpolate(local,[0,55],[0,1],{extrapolateLeft:'clamp',extrapolateRight:'clamp'});
+ const ink=dark?'#fff8ec':'#162337';
+ return <AbsoluteFill style={{background:palette[index],color:ink,fontFamily:'Arial, sans-serif',overflow:'hidden'}}>
+  <Audio src={staticFile('finance_explainer_voice.wav')}/>
+  <div style={{position:'absolute',top:48,left:36,fontSize:16,fontWeight:800,letterSpacing:3,color:dark?'#9fe9cb':'#287a6b'}}>FINREEL / MONEY EXPLAINED</div>
+  <div style={{position:'absolute',top:82,left:36,right:36,fontSize:18,letterSpacing:2,fontWeight:800,opacity:.7}}>{String(index+1).padStart(2,'0')} / 08 · {s.title}</div>
+  {index===0 ? <><Img src={staticFile('reference_opening.jpg')} style={{position:'absolute',inset:0,width:'100%',height:'100%',objectFit:'cover'}}/><div style={{position:'absolute',top:140,left:40,right:40,fontSize:48,fontWeight:900,lineHeight:1.04,color:'#fff',textShadow:'0 3px 12px #000'}}>WHERE DOES ₹100 A DAY GO?</div></> : null}
+  {index===1 ? <><div style={{position:'absolute',top:200,left:38,fontSize:47,fontWeight:800}}>A small daily<br/>purchase</div><div style={{position:'absolute',top:380,left:75,width:390,height:245,borderRadius:32,background:'#fff',boxShadow:'0 20px 45px #122a2020',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column'}}><span style={{fontSize:30}}>SNACK OR DELIVERY</span><strong style={{fontSize:100,color:'#e76448'}}>₹100</strong><span style={{fontSize:24}}>each day</span></div></> : null}
+  {index===2 ? <><div style={{position:'absolute',top:210,left:40,fontSize:48,fontWeight:800}}>Seven days.<br/>Seven small payments.</div><div style={{position:'absolute',top:400,left:40,right:40,display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:12}}>{Array.from({length:7},(_,i)=><div key={i} style={{background:'#2a405e',borderRadius:18,padding:'25px 5px',textAlign:'center',opacity:local>i*6?1:.2}}><div style={{fontSize:17}}>DAY {i+1}</div><strong style={{fontSize:27,color:'#7ae2bb'}}>₹100</strong></div>)}</div><div style={{position:'absolute',top:690,left:42,fontSize:47,fontWeight:800}}>TOTAL <span style={{color:'#ffd079'}}>₹700</span></div></> : null}
+  {index===3 ? <><div style={{position:'absolute',top:210,left:42,fontSize:47,fontWeight:800}}>Multiply the habit.</div><div style={{position:'absolute',top:340,left:40,right:40,fontSize:44}}>₹100 <span style={{color:'#e65d45'}}>×</span> 30 days</div><div style={{position:'absolute',top:455,left:40,right:40,height:180,background:'#226c5e',borderRadius:30,display:'flex',alignItems:'center',justifyContent:'center',color:'white',fontSize:85,fontWeight:900}}>{rupee(3000*pct)}</div><div style={{position:'absolute',top:660,left:45,fontSize:27}}>A 30-day month</div></> : null}
+  {index===4 ? <><div style={{position:'absolute',top:200,left:40,fontSize:45,fontWeight:800}}>Now picture<br/>a full year.</div><div style={{position:'absolute',top:390,left:40,right:40,display:'flex',alignItems:'end',gap:20,height:260}}><div style={{background:'#5573ad',width:'35%',height:'25%',borderRadius:18,display:'grid',placeItems:'center',fontSize:25}}>1 DAY</div><div style={{background:'#70dfbd',width:'65%',height:`${20+80*pct}%`,borderRadius:18,display:'grid',placeItems:'center',color:'#102b25',fontSize:43,fontWeight:900}}>365 DAYS</div></div><div style={{position:'absolute',top:700,left:40,fontSize:72,fontWeight:900,color:'#ffcf72'}}>₹36,500</div></> : null}
+  {index===5 ? <><div style={{position:'absolute',top:220,left:40,right:40,fontSize:51,fontWeight:900}}>A quick<br/>reality check.</div><div style={{position:'absolute',top:395,left:40,right:40,borderLeft:'9px solid #ef7959',padding:'20px 25px',fontSize:36,lineHeight:1.4,background:'#fff'}}>This is <b>spending</b>, not investment growth.</div><div style={{position:'absolute',top:655,left:45,fontSize:29}}>No interest. No returns.</div></> : null}
+  {index===6 ? <><div style={{position:'absolute',top:205,left:40,fontSize:48,fontWeight:900}}>A smaller change.</div><div style={{position:'absolute',top:370,left:40,right:40,display:'flex',gap:18}}><div style={{flex:1,padding:22,background:'white',borderRadius:25,fontSize:26}}>SAVE<br/><strong style={{fontSize:53,color:'#5b58ba'}}>₹50</strong><br/>per day</div><div style={{flex:1,padding:22,background:'#5656ad',borderRadius:25,fontSize:26,color:'white'}}>AFTER<br/><strong style={{fontSize:45}}>365</strong><br/>days</div></div><div style={{position:'absolute',top:655,left:40,fontSize:59,fontWeight:900,color:'#292768'}}>₹18,250</div><div style={{position:'absolute',top:730,left:42,fontSize:25}}>saved in one year</div></> : null}
+  {index===7 ? <><div style={{position:'absolute',top:200,left:40,fontSize:48,fontWeight:900}}>Give your money<br/>a purpose.</div><div style={{position:'absolute',top:380,left:40,right:40,fontSize:35,lineHeight:2.2}}><div>①  Track the habit</div><div>②  Pick what matters</div><div>③  Choose your next step</div></div></> : null}
+  <div style={{position:'absolute',bottom:100,left:35,right:35,background:dark?'#000a':'#162337e8',color:'#fff',borderRadius:16,padding:'16px 20px',fontSize:23,fontWeight:700,lineHeight:1.3,textAlign:'center'}}>{s.caption}</div>
+  <div style={{position:'absolute',bottom:44,left:36,right:36,fontSize:16,opacity:.8,textAlign:'center'}}>Educational only • Not investment advice</div>
+  {index>0 && index<7 && <div style={{position:'absolute',top:155,right:35,transform:`translateY(${Math.sin(local/13)*5}px) scale(${Math.min(1,.7+local/18)})`,opacity:Math.min(1,local/8)}}><svg width="110" height="110" viewBox="0 0 110 110"><circle cx="55" cy="55" r="52" fill={dark?'#29475a':'#d2e8df'}/>{index===1?<><rect x="31" y="18" width="48" height="72" rx="8" fill="#182d44"/><rect x="36" y="25" width="38" height="48" rx="3" fill="#83ddc2"/><circle cx="55" cy="82" r="3" fill="white"/></>:index===5?<><path d="M20 43 L55 18 L90 43 Z" fill="#e78567"/><rect x="25" y="45" width="60" height="38" fill="#f9e6b9"/><path d="M35 50v27 M48 50v27 M62 50v27 M75 50v27" stroke="#557762" strokeWidth="6"/><rect x="20" y="83" width="70" height="6" fill="#e78567"/></>:<><circle cx="55" cy="55" r="34" fill="#efb960" stroke="#fff1c0" strokeWidth="5"/><text x="55" y="68" textAnchor="middle" fontSize="44" fontWeight="bold" fill="#764a23">₹</text></>}</svg></div>}
+  <div style={{position:'absolute',bottom:20,left:36,right:36,height:5,background:'#8886',borderRadius:4}}><div style={{height:5,width:`${100*t/timing.duration}%`,background:'#ec865b',borderRadius:4}}/></div>
+ </AbsoluteFill>;
+};

@@ -103,6 +103,7 @@ def create_app(
         format_id: str = Form("auto"),
         creator_take: str = Form(""),
         sources: str = Form(""),
+        visual_style: str = Form("classic"),
         photo: UploadFile | None = File(None),
         bg_photo: UploadFile | None = File(None),
     ) -> JSONResponse:
@@ -118,6 +119,14 @@ def create_app(
 
         settings = db.get_settings()
         default_photo = Path(settings.get("default_photo_path") or "")
+        if visual_style not in ("animated", "classic"):
+            raise HTTPException(status_code=400, detail="Unknown video style.")
+        if visual_style == "animated":
+            if aspect_ratio != "9:16":
+                raise HTTPException(status_code=400, detail="The 2D animated style currently supports 9:16 video only.")
+            avatar_pos = "none"
+            caption_language = "en"
+            headline_language = "en"
         faceless = (avatar_pos or "").strip().lower() == "none"
         if not faceless and photo is None and not default_photo.is_file():
             raise HTTPException(
@@ -144,6 +153,7 @@ def create_app(
             format_id=format_id,
             creator_take=creator_take,
             sources=sources,
+            visual_style=visual_style,
         )
         job_dir = Path(job["job_dir"])
         max_upload_bytes = 15 * 1024 * 1024
@@ -167,7 +177,7 @@ def create_app(
             photo_dest = job_dir / f"input_photo{ext}"
             photo_dest.write_bytes(photo_bytes)
         else:
-            if default_photo.is_file():
+            if not faceless and default_photo.is_file():
                 ext = default_photo.suffix.lower() or ".jpg"
                 photo_dest = job_dir / f"input_photo{ext}"
                 _shutil.copy2(default_photo, photo_dest)
@@ -635,14 +645,18 @@ def create_app(
             clean_dir = dir_val.strip()
             if not clean_dir or ".." in Path(clean_dir).parts:
                 raise HTTPException(status_code=400, detail=f"Invalid {field_name} path.")
-        if payload.gemini_api_key.strip():
-            key_val = payload.gemini_api_key.strip()
-            os.environ["GEMINI_API_KEY"] = key_val
+        def _set_env_var(k: str, v: str) -> None:
+            if "\n" in v or "\r" in v:
+                raise HTTPException(status_code=400, detail=f"Invalid {k} value.")
+            os.environ[k] = v
             env_p = Path(".env")
             lines = env_p.read_text(encoding="utf-8").splitlines() if env_p.is_file() else []
-            updated_lines = [ln for ln in lines if not ln.strip().startswith("GEMINI_API_KEY=")]
-            updated_lines.append(f"GEMINI_API_KEY={key_val}")
+            updated_lines = [ln for ln in lines if not ln.strip().startswith(f"{k}=")]
+            updated_lines.append(f"{k}={v}")
             env_p.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
+
+        if payload.gemini_api_key.strip():
+            _set_env_var("GEMINI_API_KEY", payload.gemini_api_key.strip())
         return db.update_settings(
             {
                 "voice_ref_dir": payload.voice_ref_dir,

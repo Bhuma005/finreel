@@ -23,6 +23,7 @@ import {
   useVideoConfig,
 } from "remotion";
 import { Captions, type CaptionStyleId } from "./components/Captions";
+import { AnimatedExplainer } from "./AnimatedExplainer";
 import { DrawAnnotation } from "./components/DrawAnnotation";
 import { ProgressBar } from "./components/ProgressBar";
 import { SafeAreaGuide } from "./components/SafeAreaGuide";
@@ -102,6 +103,7 @@ export type SyncedReelProps = {
   transitionPair?: [TransitionType, TransitionType];
   loopFriendlyEnding?: boolean;
   cutoutFaceBox?: CutoutFaceBox;
+  visualStyle?: "classic" | "animated";
 };
 
 const RIGHT_SAFE_PADDING = 170;
@@ -957,7 +959,7 @@ function useContainerTransition(type: TransitionType | null): React.CSSPropertie
 
 // ---- Main Composition -------------------------------------------------------
 
-export const SyncedReel: React.FC<SyncedReelProps> = ({
+const ClassicSyncedReel: React.FC<SyncedReelProps> = ({
   cutoutSrc,
   photoBackgroundSrc,
   audioSrc,
@@ -1191,6 +1193,8 @@ export const SyncedReel: React.FC<SyncedReelProps> = ({
     </AbsoluteFill>
   );
 };
+
+export const SyncedReel: React.FC<SyncedReelProps> = (props) => props.visualStyle === "animated" ? <AnimatedExplainer {...props} /> : <ClassicSyncedReel {...props} />;
 
 const PhotoSceneSequence: React.FC<{
   beat: VisualBeatProps;

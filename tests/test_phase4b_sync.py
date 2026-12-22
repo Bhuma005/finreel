@@ -92,3 +92,12 @@ def test_pexels_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ENABLE_STOCK_MEDIA", raising=False)
     with pytest.raises(RuntimeError, match="disabled"):
         fetch_pexels_photo("finance")
+
+
+def test_split_spoken_caption_is_not_repeated(tmp_path: Path) -> None:
+    sentence = 'This longer spoken example explains why emergency savings can help with unexpected repairs.'
+    spec = SentenceSpec(sentence_id='s1', beat='example', voice_text=sentence, caption=sentence,
+                        header='Emergency savings', tag='EXAMPLE', component='TermCard', data={})
+    result = synthesize_synced_reel([spec], FakeLongVoiceEngine(), tmp_path / 'voice.wav')
+    assert len(result.beats) == 2
+    assert ' '.join(beat.caption for beat in result.beats) == sentence

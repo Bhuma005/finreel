@@ -1,104 +1,55 @@
-"""6 distinct YouTube-policy-safe FinReel formats with non-repeating rotation."""
+"""Original per-video narrative plans; no fixed template library."""
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
-from typing import Literal
-
-FormatId = Literal[
-    "myth_vs_fact",
-    "what_if_calculator",
-    "case_study",
-    "rule_explainer",
-    "mistake_checklist",
-    "comment_reply",
-]
-
-LayoutMode = Literal[
-    "classic-card",
-    "split-screen",
-    "dark-kinetic",
-    "editorial-banner",
-    "presenter-side",
-    "minimal-grid",
-]
 
 
 @dataclass(frozen=True)
 class ReelFormat:
-    """Structure, visual layout, and card preferences for one FinReel format."""
+    """A one-off creative brief derived from this video's idea, not a reusable template."""
 
-    format_id: FormatId
+    format_id: str
     label: str
     beats: tuple[str, str, str, str, str]
-    layout_mode: LayoutMode
+    layout_mode: str
     preferred_cards: tuple[str, ...]
     pacing_note: str
 
 
-FORMAT_LIBRARY: dict[FormatId, ReelFormat] = {
-    "myth_vs_fact": ReelFormat(
-        format_id="myth_vs_fact",
-        label="Myth vs Fact",
-        beats=("hook", "myth", "reality", "proof", "cta"),
-        layout_mode="split-screen",
-        preferred_cards=("MythFact", "Comparison", "BarChart"),
-        pacing_note="Punchy myth bust with side-by-side reality and verified proof.",
-    ),
-    "what_if_calculator": ReelFormat(
-        format_id="what_if_calculator",
-        label="What-If Calculator",
-        beats=("hook", "question", "calculation", "comparison", "cta"),
-        layout_mode="dark-kinetic",
-        preferred_cards=("CalculatorPanel", "LineChart", "Comparison"),
-        pacing_note="Curiosity question followed by deterministic math and visual comparison.",
-    ),
-    "case_study": ReelFormat(
-        format_id="case_study",
-        label="Public Data Case Study",
-        beats=("hook", "setup", "data", "lesson", "cta"),
-        layout_mode="editorial-banner",
-        preferred_cards=("Timeline", "BarChart", "BigNumber"),
-        pacing_note="Real-world public scenario, numbers breakdown, and practical takeaway.",
-    ),
-    "rule_explainer": ReelFormat(
-        format_id="rule_explainer",
-        label="Rule Explainer + Sources",
-        beats=("hook", "rule", "formula", "source_example", "cta"),
-        layout_mode="classic-card",
-        preferred_cards=("CalculatorPanel", "FlowDiagram", "StepList"),
-        pacing_note="Clear rule definition, formula breakdown, and cited public example.",
-    ),
-    "mistake_checklist": ReelFormat(
-        format_id="mistake_checklist",
-        label="Mistake Checklist",
-        beats=("hook", "mistake_1", "mistake_2", "fix", "cta"),
-        layout_mode="minimal-grid",
-        preferred_cards=("Checklist", "StepList", "Comparison"),
-        pacing_note="Fast mistake audit with actionable corrective checklist.",
-    ),
-    "comment_reply": ReelFormat(
-        format_id="comment_reply",
-        label="Viewer Comment Reply",
-        beats=("hook", "viewer_question", "breakdown", "takeaway", "cta"),
-        layout_mode="presenter-side",
-        preferred_cards=("TermCard", "FlowDiagram", "Checklist"),
-        pacing_note="Direct answer to a viewer question as a fellow learner.",
-    ),
-}
-
-FORMAT_ORDER: tuple[FormatId, ...] = (
-    "myth_vs_fact",
-    "what_if_calculator",
-    "case_study",
-    "rule_explainer",
-    "mistake_checklist",
-    "comment_reply",
+_ARCS = (
+    ("curiosity-led evidence story", ("hook", "question", "calculation", "comparison", "cta"), ("CalculatorPanel", "LineChart", "Comparison")),
+    ("before-and-after money scenario", ("hook", "setup", "problem", "lesson", "cta"), ("Timeline", "MoneyStack", "StepList")),
+    ("misconception investigation", ("hook", "myth", "reality", "proof", "cta"), ("MythFact", "BarChart", "TermCard")),
+    ("decision-path explainer", ("hook", "rule", "formula", "source_example", "cta"), ("FlowDiagram", "CalculatorPanel", "Checklist")),
+    ("viewer-question breakdown", ("hook", "viewer_question", "breakdown", "takeaway", "cta"), ("TermCard", "Comparison", "StepList")),
+    ("small-habit cause-and-effect story", ("hook", "problem", "concept", "example", "cta"), ("BigNumber", "ProgressRing", "Timeline")),
 )
+_LAYOUTS = ("classic-card", "split-screen", "dark-kinetic", "editorial-banner", "presenter-side", "minimal-grid")
+
+
+def create_original_format(idea: str, seed: int = 0) -> ReelFormat:
+    """Build a fresh format ID and creative brief from the current video idea."""
+    fingerprint = hashlib.sha256(f"{idea.strip().casefold()}:{seed}".encode("utf-8")).hexdigest()
+    n = int(fingerprint[:8], 16)
+    label, beats, cards = _ARCS[n % len(_ARCS)]
+    return ReelFormat(
+        format_id=f"original-{fingerprint[:12]}",
+        label=f"Original {label}",
+        beats=beats,
+        layout_mode=_LAYOUTS[(n // len(_ARCS)) % len(_LAYOUTS)],
+        preferred_cards=cards,
+        pacing_note=("Create a distinct hook, example, visual sequence, and takeaway for this exact idea. "
+                     "Do not reuse wording, scene order, or stock visual queries from prior reels."),
+    )
+
+
+# Backward compatibility for previously saved storyboards and API callers.
+FormatId = str
+LayoutMode = str
+FORMAT_LIBRARY = {name: ReelFormat(name, name, beats, _LAYOUTS[i], cards, "") for i, (name, beats, cards) in enumerate(_ARCS)}
 
 
 def pick_next_format(last_format: str | None = None, seed: int = 0) -> ReelFormat:
-    """Select the next format deterministically while never repeating `last_format` twice in a row."""
-    pool = [fid for fid in FORMAT_ORDER if fid != (last_format or "").strip()]
-    chosen_id = pool[abs(int(seed)) % len(pool)]
-    return FORMAT_LIBRARY[chosen_id]
+    return create_original_format(last_format or "new reel", seed)

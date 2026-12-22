@@ -279,7 +279,12 @@ def build_script_matched_visuals(
 
     queries = build_image_queries_for_sentence(english_text, caption, count=3)
     used = used_queries if used_queries is not None else set()
-    primary_q = next((q for q in queries if q not in used), queries[0])
+    primary_q = next((q for q in queries if q not in used), None)
+    if primary_q is None:
+        # Keep recurring finance topics visually fresh when every base query was
+        # used by a recent reel. The composition suffix becomes part of the
+        # query history and prevents an identical stock search.
+        primary_q = f"{queries[0]} alternate editorial composition {len(used) + 1}"
     used.add(primary_q)
 
     clauses = _extract_clause_points(english_text)

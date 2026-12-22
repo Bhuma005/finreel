@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.script.finance import run_calculation
-from src.script.formats import FORMAT_LIBRARY, ReelFormat, pick_next_format
+from src.script.formats import ReelFormat, create_original_format
 from src.script.length_fit import check_word_budget, count_words
 from src.script.llm import LLMAdapter, LLMResponse
 from src.script.schema import REQUIRED_DISCLAIMER, CalculationRecord, Metadata, Storyboard
@@ -433,10 +433,9 @@ def _resolve_reel_format(
     format_id: str | None = None,
     last_format: str | None = None,
     seed: int = 1,
+    idea: str = "",
 ) -> ReelFormat:
-    if format_id and format_id in FORMAT_LIBRARY:
-        return FORMAT_LIBRARY[format_id]  # type: ignore[index]
-    return pick_next_format(last_format=last_format, seed=seed)
+    return create_original_format(idea or "new reel", seed=seed)
 
 
 def generate_story_storyboard(
@@ -451,7 +450,7 @@ def generate_story_storyboard(
 ) -> tuple[Storyboard, GenerationStats]:
     """Generate a story-driven Storyboard preserving the user's narrative (no forced math)."""
     style = pick_variety_style(seed)
-    chosen_fmt = _resolve_reel_format(format_id=format_id, last_format=last_format, seed=seed)
+    chosen_fmt = _resolve_reel_format(seed=seed, idea=idea)
     total_prompt_tok = 0
     total_comp_tok = 0
     step_a_secs = 0.0
@@ -601,7 +600,7 @@ def generate_storyboard(
 ) -> tuple[Storyboard, GenerationStats]:
     """Generate and validate a complete Storyboard in two steps (English -> Telugu + voice_text)."""
     style = pick_variety_style(seed)
-    chosen_fmt = _resolve_reel_format(format_id=format_id, last_format=last_format, seed=seed)
+    chosen_fmt = _resolve_reel_format(seed=seed, idea=idea)
     total_prompt_tok = 0
     total_comp_tok = 0
     step_a_secs = 0.0

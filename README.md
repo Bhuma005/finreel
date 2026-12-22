@@ -1,14 +1,15 @@
-# FinReel — Local CPU-Only Telugu Finance Reel Studio
+# FinReel — English Finance Reel Studio
 
-FinReel is a local-first studio for generating **Telugu personal-finance vertical videos (9:16 Reels / YouTube Shorts)** with deterministic financial math, synced Telugu voice narration, animated Remotion motion graphics, and a web-based preview & render queue.
+FinReel is a local-first studio for generating **English personal-finance vertical videos (9:16 Reels / YouTube Shorts)** with deterministic financial math, local Kokoro narration, animated Remotion motion graphics, and a web-based preview & render queue.
 
 ## Key Features
 - **Story & Math/SIP Script Generation (`src/script/`):**
   - Dual modes: **Story** (curiosity hooks + narrative beats) and **Math / SIP** (deterministic SIP, RD, FD, and EMI calculations via `src/script/finance.py`).
   - Strict compliance & accuracy validators (`src/script/validators.py`): Indian number grouping (`1,80,000`), respectful Telugu register, banned-phrase sanitization, and automatic LLM model fallback (`src/script/llm.py`).
-- **Telugu Voice, SFX & Audio Mixing (`src/voice/`):**
-  - Local CPU Telugu TTS (`IndicTinyTtsEngine`) with chunk caching, loudness mastering (`-14.0 LUFS`), synchronized SFX (`riser`, `whoosh`, `swipe`, `pop`), and optional background music (`None`, `Auto`, or manual track selection).
+- **Voice, SFX & Audio Mixing (`src/voice/`):**
+  - Local Kokoro English voice (`am_adam`, Apache-2.0) with chunk caching, loudness mastering (`-14.0 LUFS`), synchronized SFX (`riser`, `whoosh`, `swipe`, `pop`), and optional background music (`None`, `Auto`, or manual track selection). No speech API key is required.
 - **Motion Graphics & Remotion Rendering (`video/src/`):**
+  - **2D animated explainer** mode: portrait-free 9:16 scenes with an animated character, simple finance illustrations, scene changes, English captions and local narration. Illustrations are selected from a small set of themes using script keywords; they are not custom-generated artwork for every sentence. Caption word timings are estimates and should be reviewed before publishing.
   - 16 animated Remotion card components (`BigNumber`, `BarChart`, `LineChart`, `Comparison`, `CalculatorPanel`, `FlowDiagram`, `Checklist`, `StepList`, `Timeline`, `MythFact`, `StoryVisualCard`, etc.).
   - 6 caption styles (default `bold-stroke` clean outline), 0–3s creator portrait hook with background cutout (`rembg`), and a persistent educational watermark (`"Educational purposes only • Not investment advice"`).
 - **Local Studio Web UI (`src/app/`):**
@@ -35,11 +36,16 @@ FinReel is a local-first studio for generating **Telugu personal-finance vertica
    npm install
    ```
 
+Kokoro downloads its open model on the first narration run. After that one-time download, voice synthesis runs locally without an Azure account or API key.
+Script generation currently requires a Gemini or Groq API key, even when the narration is local. The animated mode renders English captions and voice and currently supports 9:16 only. Select **2D animated explainer** in the studio; it does not require a portrait. Choose **Classic motion cards** to use the existing card and portrait options.
+
 ## Running FinReel Local Studio
 ```bash
 python -m src.app.server
 ```
 Then open **http://127.0.0.1:8000** in your browser.
+
+FinReel is a local application, not a static GitHub Pages site: rendering requires a persistent Python process, FFmpeg, Node/Remotion, local model storage, and CPU resources. Pushing this repository to GitHub does not deploy a running application. The server binds to localhost by default; avoid exposing the local studio directly to the public internet.
 
 ## Running Tests & Type Checks
 ```bash

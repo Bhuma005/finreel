@@ -463,6 +463,14 @@ def synthesize_synced_reel(
                     )
                     cap = spec.caption
 
+                # A split visual represents only this portion of the sentence.
+                # Avoid repeating the complete spoken sentence on every beat.
+                if spec.caption.strip() == spec.voice_text.strip():
+                    words = spec.caption.split()
+                    start_word = round(len(words) * p_idx / n_parts)
+                    end_word = round(len(words) * (p_idx + 1) / n_parts)
+                    cap = " ".join(words[start_word:end_word]) or spec.caption
+
                 sub_scene_mode: SceneMode = (
                     "visual"
                     if (single_photo_hook_only and (idx > 0 or p_idx > 0))

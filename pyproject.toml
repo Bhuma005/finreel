@@ -6,7 +6,6 @@ requires-python = ">=3.10,<3.11"
 dependencies = [
     "transformers==4.50.0",
     "datasets==3.6.0",
-    "torchcodec",
     "soundfile>=0.12.1",
     "numpy>=1.24.0,<2.0.0",
     "psutil>=5.9.0",
@@ -14,6 +13,8 @@ dependencies = [
     "rembg[cpu]>=2.0.60",
     "pydantic>=2.7.0",
     "httpx>=0.27.0",
+    "kokoro==0.9.4",
+    "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
     "fastapi>=0.115.0",
     "uvicorn>=0.30.0",
     "python-multipart>=0.0.9",

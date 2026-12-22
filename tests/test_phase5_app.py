@@ -19,6 +19,19 @@ from src.app.server import create_app
 from src.app.worker import JobWorker
 
 
+def test_animated_job_needs_no_portrait_and_persists_style(tmp_path: Path) -> None:
+    app = create_app(db_path=tmp_path / 'jobs.db', outputs_root=tmp_path / 'jobs', start_worker=False)
+    with TestClient(app) as client:
+        response = client.post('/api/jobs', data={'idea': 'Emergency fund', 'creator_take': 'Save for repairs', 'visual_style': 'animated'})
+        assert response.status_code == 200
+        job = response.json()['job']
+        assert job['visual_style'] == 'animated'
+        assert job['avatar_pos'] == 'none'
+        assert job['photo_path'] == ''
+        wrong_ratio = client.post('/api/jobs', data={'idea': 'Emergency fund', 'creator_take': 'Save for repairs', 'visual_style': 'animated', 'aspect_ratio': '16:9'})
+        assert wrong_ratio.status_code == 400
+
+
 def _sharp_photo_bytes(w: int = 600, h: int = 600) -> bytes:
     rng = np.random.default_rng(7)
     arr = rng.integers(0, 255, size=(h, w, 3), dtype=np.uint8)
@@ -240,7 +253,7 @@ def test_storyboard_to_sentence_specs_mapping() -> None:
     assert len(specs) == 5
     assert specs[0].scene_mode == "photo"
     assert all(sp.scene_mode == "visual" for sp in specs[1:])
-    assert specs[0].caption == "Cap 1"
+    assert specs[0].caption == "English 1"
     assert specs[0].data["value"] == 1
 
     from src.app.worker import _build_story_split_variants
@@ -494,16 +507,12 @@ def test_secret_redaction_openverse_filters_and_token_auth(tmp_path: Path, monke
     assert "finreel_access_token" in ui_html
 
 
-def test_six_formats_originality_similarity_and_disclosures(tmp_path: Path) -> None:
-    from src.script.formats import FORMAT_LIBRARY, pick_next_format
+def test_original_formats_similarity_and_disclosures(tmp_path: Path) -> None:
+    from src.script.formats import create_original_format
     from src.script.schema import Metadata, Scene, Storyboard, VarietyStyle
     from src.script.validators import check_formulaic_story, check_storyboard_similarity
 
-    assert len(FORMAT_LIBRARY) >= 6
-    assert len({f.layout_mode for f in FORMAT_LIBRARY.values()}) == 6
-    for fid in FORMAT_LIBRARY:
-        nxt = pick_next_format(last_format=fid, seed=0)
-        assert nxt.format_id != fid
+    assert create_original_format("SIP", 1).format_id != create_original_format("SIP", 2).format_id
 
     app = create_app(db_path=tmp_path / "jobs.db", outputs_root=tmp_path / "outputs" / "jobs", start_worker=False)
     client = TestClient(app)
@@ -515,7 +524,7 @@ def test_six_formats_originality_similarity_and_disclosures(tmp_path: Path) -> N
     assert "own take" in missing_take.json()["detail"].lower()
 
     assert check_formulaic_story("A millionaire in faded clothes walked into a bank") != []
-    fmt = FORMAT_LIBRARY["myth_vs_fact"]
+    fmt = create_original_format("Test myth", 1)
     sb = Storyboard(
         idea="Test myth",
         title="Myth vs Fact Test",
@@ -543,7 +552,83 @@ def test_six_formats_originality_similarity_and_disclosures(tmp_path: Path) -> N
     assert any("repeats the immediately previous video" in w for w in sim_warnings)
 
 
+def test_azure_engine_derek_multilingual_and_english_voice_specs(tmp_path: Path, monkeypatch) -> None:
+    import io
+    import httpx
+    import numpy as np
+    import soundfile as sf
+    from src.app.worker import storyboard_to_sentence_specs
+    from src.script.schema import Metadata, Scene, Storyboard, VarietyStyle
+    from src.voice.engine import AzureEngine
+
+    wav_buf = io.BytesIO()
+    sf.write(wav_buf, np.zeros(2400, dtype=np.float32), 24000, format="WAV")
+    wav_bytes = wav_buf.getvalue()
+
+    captured: dict[str, object] = {}
+
+    def _fake_post(self, url, headers=None, content=None):
+        captured["url"] = str(url)
+        captured["headers"] = dict(headers or {})
+        captured["body"] = content.decode("utf-8") if isinstance(content, bytes) else str(content)
+        return httpx.Response(200, content=wav_bytes)
+
+    monkeypatch.setattr(httpx.Client, "post", _fake_post)
+    eng = AzureEngine(api_key="az_test_key_123456", region="eastus", cache_dir=tmp_path / "az_cache")
+    dur = eng.synthesize("Save 5,000 rupees every month.", tmp_path / "out.wav")
+    assert dur > 0
+    assert "eastus.tts.speech.microsoft.com" in str(captured["url"])
+    assert captured["headers"].get("Ocp-Apim-Subscription-Key") == "az_test_key_123456"
+    assert "en-US-DerekMultilingualNeural" in str(captured["body"])
+    assert "<prosody rate='+0%'>" in str(captured["body"])
+
+    fast_eng = AzureEngine(
+        api_key="az_test_key_123456", region="eastus", speed=1.2, cache_dir=tmp_path / "az_cache_fast"
+    )
+    fast_eng.synthesize("Speak faster.", tmp_path / "out_fast.wav")
+    assert "<prosody rate='+20%'>" in str(captured["body"])
+
+    sb = Storyboard(
+        idea="Test EN",
+        title="English Voice Test",
+        beats=["hook", "problem", "concept", "example", "cta"],
+        scenes=[
+            Scene(
+                id=f"s{i}",
+                beat=b,
+                english_text="English spoken sentence.",
+                telugu_text="తెలుగు",
+                voice_text="తెలుగు",
+                english_caption="English voice",
+                component="BigNumber",
+            )
+            for i, b in enumerate(["hook", "problem", "concept", "example", "cta"], start=1)
+        ],
+        style=VarietyStyle(seed=1, palette_variant="classic-cream", font_pairing="cormorant-dm", motion_style="smooth-glide", photo_motion_direction="zoom-in"),
+        metadata=Metadata(title="Test", description="Test summary. Educational only, not investment advice.", hashtags=["#a", "#b", "#c", "#d", "#e"]),
+    )
+    specs = storyboard_to_sentence_specs(sb)
+    assert all(sp.voice_text == "English spoken sentence." for sp in specs)
 
 
+def test_kokoro_engine_is_local_and_caches_audio(tmp_path: Path, monkeypatch) -> None:
+    import numpy as np
+    from src.voice.engine import KokoroEngine
+
+    class _Result:
+        audio = np.zeros(2400, dtype=np.float32)
+
+    class _Pipeline:
+        def __call__(self, text, *, voice, speed, split_pattern):
+            assert text == "Save every month."
+            assert voice == "am_adam"
+            assert speed == 1.1
+            assert split_pattern == r"\n+"
+            return [_Result()]
+
+    engine = KokoroEngine(cache_dir=tmp_path / "kokoro", speed=1.1)
+    monkeypatch.setattr(engine, "_get_pipeline", lambda: _Pipeline())
+    assert engine.synthesize("Save every month.", tmp_path / "voice.wav") > 0
+    assert engine.MODEL_LICENSE == "Apache-2.0"
 
 

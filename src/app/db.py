@@ -92,6 +92,8 @@ class JobDatabase:
                 conn.execute("ALTER TABLE jobs ADD COLUMN creator_take TEXT NOT NULL DEFAULT ''")
             if "sources" not in cols:
                 conn.execute("ALTER TABLE jobs ADD COLUMN sources TEXT NOT NULL DEFAULT ''")
+            if "visual_style" not in cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN visual_style TEXT NOT NULL DEFAULT 'classic'")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS settings (
@@ -140,6 +142,7 @@ class JobDatabase:
         format_id: str = "auto",
         creator_take: str = "",
         sources: str = "",
+        visual_style: str = "classic",
     ) -> dict[str, Any]:
         jid = job_id or f"job_{uuid.uuid4().hex[:8]}"
         job_dir = Path(outputs_root) / jid
@@ -158,13 +161,14 @@ class JobDatabase:
         clean_fmt = (format_id or "auto").strip()
         clean_take = (creator_take or "").strip()
         clean_src = (sources or "").strip()
+        clean_visual_style = visual_style if visual_style in ("animated", "classic") else "classic"
         with self._lock, self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO jobs (id, idea, mode, plan_only, caption_style, background_choice, music_choice, caption_language, headline_language, voice_speed, aspect_ratio, avatar_pos, card_scale, format_id, creator_take, sources, photo_path, status, last_completed_stage, error, job_dir, video_path, metadata_path, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', '', '', ?, '', '', ?, ?)
+                INSERT INTO jobs (id, idea, mode, plan_only, caption_style, background_choice, music_choice, caption_language, headline_language, voice_speed, aspect_ratio, avatar_pos, card_scale, format_id, creator_take, sources, visual_style, photo_path, status, last_completed_stage, error, job_dir, video_path, metadata_path, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', '', '', ?, '', '', ?, ?)
                 """,
-                (jid, idea.strip(), clean_mode, 1 if plan_only else 0, clean_cap, clean_bg, clean_mus, clean_cl, clean_hl, clean_spd, clean_ar, clean_av, clean_cs, clean_fmt, clean_take, clean_src, str(photo_path), str(job_dir), now, now),
+                (jid, idea.strip(), clean_mode, 1 if plan_only else 0, clean_cap, clean_bg, clean_mus, clean_cl, clean_hl, clean_spd, clean_ar, clean_av, clean_cs, clean_fmt, clean_take, clean_src, clean_visual_style, str(photo_path), str(job_dir), now, now),
             )
             conn.commit()
         return self.get_job(jid)  # type: ignore[return-value]
@@ -249,7 +253,13 @@ class JobDatabase:
         return {str(r["key"]): str(r["value"]) for r in rows}
 
     def update_settings(self, updates: dict[str, str]) -> dict[str, str]:
-        allowed = {"voice_ref_dir", "music_dir", "channel_name", "default_photo_path", "disclaimer_text"}
+        allowed = {
+            "voice_ref_dir",
+            "music_dir",
+            "channel_name",
+            "default_photo_path",
+            "disclaimer_text",
+        }
         with self._lock, self._connect() as conn:
             for k, v in updates.items():
                 if k in allowed:

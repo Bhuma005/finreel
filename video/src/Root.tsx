@@ -5,6 +5,13 @@ import { CoverCard, type CoverCardProps } from "./components/CoverCard";
 import { SampleReel, type SampleReelProps } from "./SampleReel";
 import { SyncedReel, type SyncedReelProps } from "./SyncedReel";
 import { CANVAS } from "./tokens";
+import { ExplainerDemo } from "./ExplainerDemo";
+import { FinanceExplainer } from "./FinanceExplainer";
+import financeTiming from './finance_timing.json';
+import storyTiming from './educational_timing.json';
+import { StoryExplainer } from './StoryExplainer';
+import inflationTiming from './inflation_test_timing.json';
+import { InflationAnimationTest } from './InflationAnimationTest';
 
 export const DEFAULT_SAMPLE_PROPS: SampleReelProps = {
   backgroundSrc: "me.jpg",
@@ -71,6 +78,10 @@ export const DEFAULT_COVER_PROPS: CoverCardProps = {
 export const RemotionRoot: React.FC = () => {
   return (
     <>
+      <Composition id="ExplainerDemo" component={ExplainerDemo} durationInFrames={420} fps={30} width={720} height={1280} />
+      <Composition id="FinanceExplainer" component={FinanceExplainer} durationInFrames={Math.ceil(financeTiming.duration*24)} fps={24} width={540} height={960} />
+      <Composition id="StoryExplainer" component={StoryExplainer} durationInFrames={Math.ceil(storyTiming.duration*24)} fps={24} width={540} height={960} />
+      <Composition id="InflationAnimationTest" component={InflationAnimationTest} durationInFrames={Math.ceil(inflationTiming.duration*24)} fps={24} width={540} height={960} />
       <Composition
         id="CoverCard"
         component={CoverCard as any}

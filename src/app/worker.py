@@ -241,40 +241,6 @@ def _build_story_split_variants(
     return extract_unique_story_visuals(english_text, caption, beat, used_themes=used_themes)
 
 
-_TELUGU_PHONETIC_MAP = {
-    "sip": "సిప్",
-    "rd": "ఆర్డీ",
-    "fd": "ఎఫ్‌డీ",
-    "emi": "ఈఎంఐ",
-    "roi": "ఆర్ఓఐ",
-    "upi": "యూపీఐ",
-    "atm": "ఏటీఎం",
-    "otp": "ఓటీపీ",
-    "kyc": "కేవైసీ",
-    "bank": "బ్యాంక్",
-    "loan": "లోన్",
-    "app": "యాప్",
-    "phone": "ఫోన్",
-    "suit": "సూట్",
-    "car": "కార్",
-    "officer": "ఆఫీసర్",
-    "lifestyle": "లైఫ్‌స్టైల్",
-    "follow": "ఫాలో",
-    "application": "అప్లికేషన్",
-    "keypad": "కీప్యాడ్",
-}
-
-
-def _normalize_telugu_tts_text(text: str) -> str:
-    """Transliterate common English finance/story words into Telugu phonetics so TTS reads smoothly."""
-    import re
-
-    def _repl(m: re.Match[str]) -> str:
-        return _TELUGU_PHONETIC_MAP.get(m.group(0).lower(), m.group(0))
-
-    return re.sub(r"\b[a-zA-Z]{2,15}\b", _repl, text)
-
-
 def _split_sentences(text: str) -> list[str]:
     """Split narration into clean spoken sentences at ., !, ?, । boundaries."""
     import re
@@ -293,8 +259,8 @@ def _short_sub_caption(en_part: str, fallback: str) -> str:
     return " ".join(words[:5]).rstrip(".,!?;:") + "…"
 
 
-def storyboard_to_sentence_specs(sb: Any) -> list[Any]:
-    """Convert Storyboard into sentence-level SentenceSpecs (~3s opening photo, exact voice-to-visual sync)."""
+def storyboard_to_sentence_specs(sb: Any, prior_visual_queries: set[str] | None = None) -> list[Any]:
+    """Convert a Storyboard into sentence specs with exact English subtitles."""
     from src.pipeline.sync import SentenceSpec
     from src.vision.product_images import build_motion_card_for_sentence, build_script_matched_visuals
 
@@ -304,7 +270,7 @@ def storyboard_to_sentence_specs(sb: Any) -> list[Any]:
     total_est = sum(float(s.seconds or 6.0) for s in sb.scenes)
     speed = 1.08 if total_est > 45.0 else 1.0
 
-    used_themes: set[str] = set()
+    used_themes: set[str] = set(prior_visual_queries or ())
     specs: list[SentenceSpec] = []
     for i, s in enumerate(sb.scenes):
         comp, data = _normalize_card_for_remotion(
@@ -316,18 +282,17 @@ def storyboard_to_sentence_specs(sb: Any) -> list[Any]:
             calc_results,
         )
         variants = build_script_matched_visuals(s.english_text, s.english_caption, s.beat, used_queries=used_themes)
-        te_sents = _split_sentences(s.voice_text)
         en_sents = _split_sentences(s.english_text)
+        spoken_sents = en_sents
 
         # Align spoken sentences 1-to-1 with visual cards when multiple sentences exist
-        if len(te_sents) >= 2 and len(en_sents) >= 2:
-            n_pairs = min(len(te_sents), len(en_sents))
-            # Merge any trailing sentences if counts differ
-            if len(te_sents) > n_pairs:
-                te_sents = te_sents[: n_pairs - 1] + [" ".join(te_sents[n_pairs - 1 :])]
+        if len(spoken_sents) >= 2 and len(en_sents) >= 2:
+            n_pairs = min(len(spoken_sents), len(en_sents))
+            if len(spoken_sents) > n_pairs:
+                spoken_sents = spoken_sents[: n_pairs - 1] + [" ".join(spoken_sents[n_pairs - 1 :])]
             if len(en_sents) > n_pairs:
                 en_sents = en_sents[: n_pairs - 1] + [" ".join(en_sents[n_pairs - 1 :])]
-            for p_idx, (te_part, en_part) in enumerate(zip(te_sents, en_sents)):
+            for p_idx, (spoken_part, en_part) in enumerate(zip(spoken_sents, en_sents)):
                 is_first_overall = i == 0 and p_idx == 0
                 sub_cap = _short_sub_caption(en_part, s.english_caption)
                 if p_idx == 0:
@@ -346,8 +311,8 @@ def storyboard_to_sentence_specs(sb: Any) -> list[Any]:
                     SentenceSpec(
                         sentence_id=f"{s.id}_{p_idx + 1}",
                         beat=s.beat,
-                        voice_text=te_part,
-                        caption=p_cap,
+                        voice_text=spoken_part,
+                        caption=spoken_part,
                         header=s.english_caption,
                         tag=s.beat.upper(),
                         component=p_comp,
@@ -367,8 +332,8 @@ def storyboard_to_sentence_specs(sb: Any) -> list[Any]:
                 SentenceSpec(
                     sentence_id=s.id,
                     beat=s.beat,
-                    voice_text=s.voice_text,
-                    caption=s.english_caption,
+                    voice_text=s.english_text,
+                    caption=s.english_text,
                     header=s.english_caption,
                     tag=s.beat.upper(),
                     component=comp,
@@ -439,17 +404,15 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
                     continue
         last_fmt = str(recent_sbs[0].get("format_id") or "") if recent_sbs else None
         req_fmt = (job.get("format_id") or "auto").strip()
-        if req_fmt != "auto" and last_fmt and req_fmt == last_fmt:
-            raise ValueError(f"Format '{req_fmt}' was used on the previous video. Pick a different format or Auto.")
 
         note_file = job_dir / "stage_note.txt"
-        note_file.write_text("Writing English & Telugu script...", encoding="utf-8")
+        note_file.write_text("Writing the English script...", encoding="utf-8")
         src_list = [s.strip() for s in str(job.get("sources") or "").split(",") if s.strip()] or None
         sb, _ = generate_reel_storyboard(
             job["idea"],
             adapter=adapter,
             mode=job.get("mode", "auto"),
-            seed=abs(hash(job["id"])) % 6 + 1,
+            seed=int.from_bytes(job["id"].encode("utf-8"), "little"),
             format_id=None if req_fmt == "auto" else req_fmt,
             last_format=last_fmt,
             creator_take=job.get("creator_take") or "",
@@ -458,6 +421,9 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
         sim_warnings = check_storyboard_similarity(sb, recent_sbs) + check_formulaic_story(job["idea"])
         if sim_warnings:
             note_file.write_text(" | ".join(sim_warnings[:2]), encoding="utf-8")
+            raise ValueError(
+                "Originality gate blocked this reel: " + " | ".join(sim_warnings[:2])
+            )
         else:
             note_file.unlink(missing_ok=True)
         (job_dir / "script.json").write_text(sb.model_dump_json(indent=2), encoding="utf-8")
@@ -466,17 +432,32 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
     if stage == "voice":
         from src.pipeline.motion_qa import pick_non_repeating_seed, plan_transitions
         from src.pipeline.sync import synthesize_synced_reel
+        from src.pipeline.youtube_qa import validate_render_specs
         from src.script.schema import Storyboard
         from src.voice.audio_library import load_licensed_library, select_music_track
         from src.voice.audio_qa import measure_audio_qa
-        from src.voice.engine import IndicTinyTtsEngine
+        from src.voice.engine import KokoroEngine
         from src.voice.music_sync import detect_beat_grid, mix_voice_music_sfx
         from src.voice.sfx import render_sfx_track
 
         sb = Storyboard.model_validate_json((job_dir / "script.json").read_text(encoding="utf-8"))
-        specs = storyboard_to_sentence_specs(sb)
-        for sp in specs:
-            sp.voice_text = _normalize_telugu_tts_text(sp.voice_text)
+        prior_visual_queries: set[str] = set()
+        for prev_sync in sorted(job_dir.parent.glob("*/sync.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+            if prev_sync.parent == job_dir:
+                continue
+            try:
+                prev_data = json.loads(prev_sync.read_text(encoding="utf-8"))
+                for prev_beat in prev_data.get("beats", []):
+                    prev_visual = prev_beat.get("data") or {}
+                    for query in [prev_visual.get("imageQuery"), *(prev_visual.get("imageQueries") or [])]:
+                        if isinstance(query, str) and query.strip():
+                            prior_visual_queries.add(query.strip())
+            except (OSError, json.JSONDecodeError):
+                continue
+            if len(prior_visual_queries) >= 30:
+                break
+        specs = storyboard_to_sentence_specs(sb, prior_visual_queries=prior_visual_queries)
+        validate_render_specs(specs)
         user_speed = float(job.get("voice_speed") or 1.0)
         if abs(user_speed - 1.0) > 0.01:
             for sp in specs:
@@ -512,9 +493,7 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             else None
         )
 
-        engine = IndicTinyTtsEngine(
-            voice="male", speed=1.0, seed=0, pause_seconds=0.18, max_sentences_per_chunk=1
-        )
+        engine = KokoroEngine(voice=KokoroEngine.DEFAULT_VOICE, pause_seconds=0.16, max_sentences_per_chunk=2)
         stem_wav = job_dir / "voice_stem.wav"
         sync_res = synthesize_synced_reel(
             specs,
@@ -540,6 +519,11 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
                 beat_grid=beat_grid,
                 single_photo_hook_only=True,
             )
+        if (job.get("avatar_pos") or "top-left") == "none":
+            for beat in sync_res.beats:
+                beat.scene_mode = "visual"
+            sync_res.photo_total_seconds = 0.0
+            sync_res.photo_fraction = 0.0
         voice_qa = measure_audio_qa(stem_wav)
 
         _, motion_seed = pick_non_repeating_seed(repo_root / "caches" / "seed_history.json")
@@ -625,6 +609,10 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
                     up.save(cutout_out)
             face_box = detect_cutout_face_box(cutout_out)
         meta: dict[str, Any] = {"face_box": face_box, "bg_attribution": ""}
+        if job.get("visual_style") == "animated":
+            meta["bg_attribution"] = "Original illustrated scenes"
+            (job_dir / "cutout_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+            return None
         bg_choice = (job.get("background_choice") or "auto").strip()
         custom_bg = next(iter(list(job_dir.glob("bg_custom.*"))), None)
         if bg_choice.lower() == "none":
@@ -799,6 +787,7 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             "channelName": settings.get("channel_name") or "@FinReelTelugu",
             "disclaimerText": settings.get("disclaimer_text") or "Educational purposes only • Not investment advice",
             "layoutMode": getattr(sb, "layout_mode", "classic-card"),
+            "visualStyle": job.get("visual_style") or "classic",
             "sources": getattr(sb, "sources", []),
             "cutoutFaceBox": cut_meta["face_box"],
             "beats": sync_data["beats"],
@@ -869,7 +858,7 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             f"Title: {sb.metadata.title}",
             "",
             f"Description:\n{sb.metadata.description}",
-            "Voice: Indic Tiny TTS: Telugu (CC-BY-4.0)",
+            "Voice: Local Kokoro TTS (am_adam; Apache-2.0)",
         ]
         if sync_data.get("music_title"):
             lines.append(f"Music: {sync_data['music_title']} ({sync_data.get('music_url', '')})")
@@ -879,7 +868,7 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             lines.append(f"Scene Image: {cred}")
         if getattr(sb, "sources", None):
             lines.append(f"Sources: {', '.join(sb.sources)}")
-        lines.append("Voice Disclosure: Narration generated using AI text-to-speech (Indic Tiny TTS).")
+        lines.append("Voice Disclosure: Narration generated locally with Kokoro TTS (am_adam; Apache-2.0).")
         lines.append("Educational only, not investment advice.")
         lines.append("Upload Reminder: Check YouTube's 'Altered or synthetic content' disclosure toggle if applicable.")
         meta_out.write_text("\n".join(lines) + "\n", encoding="utf-8")

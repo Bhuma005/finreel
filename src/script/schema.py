@@ -116,7 +116,7 @@ class Storyboard(BaseModel):
 
     idea: str = Field(..., min_length=2)
     title: str = Field(..., min_length=3)
-    format_id: FormatId = "rule_explainer"
+    format_id: FormatId = "original"
     layout_mode: LayoutMode = "classic-card"
     creator_take: str = ""
     sources: list[str] = Field(default_factory=lambda: ["SEBI Investor Education"])
@@ -130,9 +130,8 @@ class Storyboard(BaseModel):
 
     @model_validator(mode="after")
     def validate_beats_and_scenes(self) -> "Storyboard":
-        expected = FORMAT_LIBRARY[self.format_id].beats
-        if tuple(self.beats) not in (REQUIRED_BEATS, expected):
-            raise ValueError(f"beats must be {list(expected)} or {list(REQUIRED_BEATS)}, got {self.beats}")
+        if not self.beats or self.beats[0] != "hook" or self.beats[-1] != "cta":
+            raise ValueError("beats must begin with hook and end with cta")
         scene_beats = {s.beat for s in self.scenes}
         missing = [b for b in self.beats if b not in scene_beats]
         if missing:
