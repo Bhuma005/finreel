@@ -797,6 +797,8 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             "cutoutFaceBox": cut_meta["face_box"],
             "beats": sync_data["beats"],
         }
+        if sync_data.get("subtitleCues"):
+            props["subtitleCues"] = sync_data["subtitleCues"]
         has_bg = (job_dir / "bg_photo.jpg").is_file()
         if has_bg:
             shutil.copy2(job_dir / "bg_photo.jpg", pub_dir / bg_pub)

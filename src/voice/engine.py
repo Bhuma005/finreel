@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+from decimal import Decimal
 from abc import ABC, abstractmethod
 from pathlib import Path
 
@@ -27,6 +28,20 @@ class VoiceEngine(ABC):
     @abstractmethod
     def synthesize(self, text: str, out_path: Path | str) -> float:
         """Synthesize `text` to `out_path` and return audio duration in seconds."""
+
+
+def normalize_finance_narration(text: str) -> str:
+    """Expand rupee amounts and percentages before TTS; keep displayed captions unchanged."""
+    from num2words import num2words
+
+    def words(raw: str) -> str:
+        value = Decimal(raw.replace(',', ''))
+        number = int(value) if value == value.to_integral_value() else value
+        return num2words(number, lang='en_IN').replace(',', '')
+
+    text = re.sub(r'₹\s*(\d(?:[\d,]*\d)?(?:\.\d+)?)(?!\w)', lambda m: f'{words(m.group(1))} rupees', text)
+    text = re.sub(r'(?<![\w.])(\d(?:[\d,]*\d)?(?:\.\d+)?)\s*%', lambda m: f'{words(m.group(1))} percent', text)
+    return text
 
 
 class KokoroEngine(VoiceEngine):
@@ -72,7 +87,7 @@ class KokoroEngine(VoiceEngine):
         return self._pipeline
 
     def synthesize(self, text: str, out_path: Path | str) -> float:
-        chunks = split_into_chunks(text, max_sentences=self.max_sentences_per_chunk)
+        chunks = split_into_chunks(normalize_finance_narration(text), max_sentences=self.max_sentences_per_chunk)
         if not chunks:
             raise ValueError("Cannot synthesize empty text.")
 

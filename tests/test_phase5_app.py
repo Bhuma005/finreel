@@ -632,3 +632,12 @@ def test_kokoro_engine_is_local_and_caches_audio(tmp_path: Path, monkeypatch) ->
     assert engine.MODEL_LICENSE == "Apache-2.0"
 
 
+def test_kokoro_reads_amounts_and_percentages_as_words():
+    from src.voice.engine import normalize_finance_narration
+
+    spoken = normalize_finance_narration('₹1,000 at 10% becomes ₹1,100, then ₹1,210.')
+    assert spoken == 'one thousand rupees at ten percent becomes one thousand one hundred rupees, then one thousand two hundred and ten rupees.'
+    assert normalize_finance_narration('₹50.50 at 6.5%.') == 'fifty point five rupees at six point five percent.'
+    assert normalize_finance_narration('Keep ₹500, then review.') == 'Keep five hundred rupees, then review.'
+
+

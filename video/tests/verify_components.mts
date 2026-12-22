@@ -1,5 +1,21 @@
 import assert from "node:assert/strict";
 import { CANVAS, SAFE_AREA, pickMotionDirection } from "../src/tokens.ts";
+import { isSupportedCompoundExample } from "../src/compoundExample.ts";
+
+const exampleSentences = [
+  'Maya puts ₹1,000 into an account for a simple two-year example.',
+  'Imagine the account earns 10% interest once a year, with no withdrawals or fees.',
+  'After the first year, she earns ₹100 in interest.', 'Her balance becomes ₹1,100.',
+  'In the second year, interest is calculated on the full ₹1,100—not just the original ₹1,000.',
+  'She earns ₹110, bringing the balance to ₹1,210.',
+  'The extra ₹10 came from earning interest on the first year’s interest.',
+  'That is how compounding works: the balance can grow on both the original money and previously earned interest.',
+  'This is an illustration, not a guaranteed return.',
+  'Actual rates, compounding frequency, taxes and fees can change the result.',
+];
+const exampleBeats=exampleSentences.map((caption,i)=>({sentenceId:`s${i+1}`,caption}));
+assert.equal(isSupportedCompoundExample(exampleBeats), true);
+assert.equal(isSupportedCompoundExample(exampleBeats.map(b=>({...b,caption:b.caption.replace('₹1,210','₹1,500')}))), false);
 
 // 1. Exact 9:16 canvas check
 assert.equal(CANVAS.width / CANVAS.height, 9 / 16, "Canvas must be exact 9:16");

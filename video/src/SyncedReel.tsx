@@ -24,6 +24,8 @@ import {
 } from "remotion";
 import { Captions, type CaptionStyleId } from "./components/Captions";
 import { AnimatedExplainer } from "./AnimatedExplainer";
+import { CompoundInterestScene } from "./CompoundInterestScene";
+import { isSupportedCompoundExample } from "./compoundExample";
 import { DrawAnnotation } from "./components/DrawAnnotation";
 import { ProgressBar } from "./components/ProgressBar";
 import { SafeAreaGuide } from "./components/SafeAreaGuide";
@@ -104,6 +106,7 @@ export type SyncedReelProps = {
   loopFriendlyEnding?: boolean;
   cutoutFaceBox?: CutoutFaceBox;
   visualStyle?: "classic" | "animated";
+  subtitleCues?: {startFrame:number;endFrame:number;text:string}[];
 };
 
 const RIGHT_SAFE_PADDING = 170;
@@ -1194,7 +1197,7 @@ const ClassicSyncedReel: React.FC<SyncedReelProps> = ({
   );
 };
 
-export const SyncedReel: React.FC<SyncedReelProps> = (props) => props.visualStyle === "animated" ? <AnimatedExplainer {...props} /> : <ClassicSyncedReel {...props} />;
+export const SyncedReel: React.FC<SyncedReelProps> = (props) => props.visualStyle === "animated" ? (isSupportedCompoundExample(props.beats) ? <CompoundInterestScene {...props} /> : <AnimatedExplainer {...props} />) : <ClassicSyncedReel {...props} />;
 
 const PhotoSceneSequence: React.FC<{
   beat: VisualBeatProps;

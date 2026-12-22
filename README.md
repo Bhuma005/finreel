@@ -10,6 +10,7 @@ FinReel is a local-first studio for generating **English personal-finance vertic
   - Local Kokoro English voice (`am_adam`, Apache-2.0) with chunk caching, loudness mastering (`-14.0 LUFS`), synchronized SFX (`riser`, `whoosh`, `swipe`, `pop`), and optional background music (`None`, `Auto`, or manual track selection). No speech API key is required.
 - **Motion Graphics & Remotion Rendering (`video/src/`):**
   - **2D animated explainer** mode: portrait-free 9:16 scenes with an animated character, simple finance illustrations, scene changes, English captions and local narration. Illustrations are selected from a small set of themes using script keywords; they are not custom-generated artwork for every sentence. Caption word timings are estimates and should be reviewed before publishing.
+  - The specific ₹1,000 → ₹1,100 → ₹1,210 compound-interest example has a separately directed ten-scene sequence; it is selected only when its narration and figures match. Other scripts use the generic illustrated renderer.
   - 16 animated Remotion card components (`BigNumber`, `BarChart`, `LineChart`, `Comparison`, `CalculatorPanel`, `FlowDiagram`, `Checklist`, `StepList`, `Timeline`, `MythFact`, `StoryVisualCard`, etc.).
   - 6 caption styles (default `bold-stroke` clean outline), 0–3s creator portrait hook with background cutout (`rembg`), and a persistent educational watermark (`"Educational purposes only • Not investment advice"`).
 - **Local Studio Web UI (`src/app/`):**
