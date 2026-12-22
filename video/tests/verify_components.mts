@@ -1,6 +1,32 @@
 import assert from "node:assert/strict";
 import { CANVAS, SAFE_AREA, pickMotionDirection } from "../src/tokens.ts";
 import { isSupportedCompoundExample } from "../src/compoundExample.ts";
+import { planScene } from "../src/scenePlanner.ts";
+
+const topicCases = [
+  ['Inflation makes everyday prices higher.', 'inflation'],
+  ['Save ₹500 each month for emergencies.', 'savings'],
+  ['Pay your credit card debt on time.', 'debt'],
+  ['List your monthly expenses in a budget.', 'budget'],
+  ['Your salary arrives in your account.', 'income'],
+  ['A mutual fund invests in shares.', 'investment'],
+  ['Investments can go down as well as up.', 'investment'],
+  ['An emergency fund can help with unexpected expenses.', 'savings'],
+  ['Keep your deposit in the bank.', 'bank'],
+  ['Rent can affect the cost of a home.', 'home'],
+  ['Compare grocery prices before shopping.', 'shopping'],
+  ['Returns are not guaranteed.', 'risk'],
+  ['The plan takes several years.', 'time'],
+  ['Why does this happen?', 'discussion'],
+] as const;
+for (const [caption,kind] of topicCases) assert.equal(planScene({caption},0).kind,kind,caption);
+assert.deepEqual(planScene({caption:'Save ₹500 each month.'},0).amounts,['₹500']);
+assert.deepEqual(planScene({caption:'Save ₹500, then ₹1,000.'},0).amounts,['₹500','₹1,000']);
+assert.deepEqual(planScene({caption:'There is no quoted amount.'},0).amounts,[]);
+assert.equal(planScene({caption:'Withdraw savings when needed.'},0).action,'take');
+assert.notEqual(planScene({caption:'Saving is useful.'},0,3).layout,planScene({caption:'Saving is useful.'},1,3).layout);
+const metadataWithOtherNumbers={caption:'A savings plan.',data:{unrelatedAmount:'₹1,00,000'}};
+assert.deepEqual(planScene(metadataWithOtherNumbers,0).amounts,[]);
 
 const exampleSentences = [
   'Maya puts ₹1,000 into an account for a simple two-year example.',

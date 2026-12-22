@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -15,6 +16,11 @@ from src.app.db import STAGES, JobDatabase
 from src.app.safety import KeepAwakeGuard, format_friendly_error
 
 StageRunner = Callable[[str, dict[str, Any], dict[str, str]], dict[str, str] | None]
+
+
+def _visual_sentence_id(sentence_id: str) -> str:
+    """Remove only the sync splitter's single-letter suffix."""
+    return re.sub(r'_[a-z]$', '', sentence_id, flags=re.IGNORECASE)
 
 
 def _stage_artifact_exists(stage: str, job_dir: Path) -> bool:
@@ -539,6 +545,8 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
         sfx_events: list[tuple[float, str]] = [(0.15, "riser")]
         for i, b in enumerate(sync_res.beats):
             if i == 0:
+                continue
+            if job.get("visual_style") == "animated" and _visual_sentence_id(b.sentence_id) == _visual_sentence_id(sync_res.beats[i - 1].sentence_id):
                 continue
             tr = tr_by_to.get(b.sentence_id)
             mid_t = (tr.time_s + tr.duration_s * 0.5) if tr else b.start_sec

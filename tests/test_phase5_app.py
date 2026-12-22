@@ -19,6 +19,23 @@ from src.app.server import create_app
 from src.app.worker import JobWorker
 
 
+def test_visual_sentence_id_groups_only_split_suffixes():
+    from src.app.worker import _visual_sentence_id
+
+    assert _visual_sentence_id('s3_1_a') == 's3_1'
+    assert _visual_sentence_id('s3_1_b') == 's3_1'
+    assert _visual_sentence_id('s3_1') == 's3_1'
+
+
+def test_swipe_sound_available_without_downloads(tmp_path: Path):
+    from src.voice.sfx import render_sfx_track
+
+    out, events = render_sfx_track(3.0, [(1.0, 'swipe')], -3.0, tmp_path / 'track.wav',
+                                   sfx_dir=tmp_path / 'sfx', shortlist_dir=tmp_path / 'empty')
+    assert out.is_file()
+    assert len(events) == 1 and events[0].kind == 'swipe' and events[0].source == 'procedural'
+
+
 def test_animated_job_needs_no_portrait_and_persists_style(tmp_path: Path) -> None:
     app = create_app(db_path=tmp_path / 'jobs.db', outputs_root=tmp_path / 'jobs', start_worker=False)
     with TestClient(app) as client:

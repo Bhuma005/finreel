@@ -53,6 +53,17 @@ def _gen_tick(sr: int = EXPECTED_SAMPLE_RATE, dur_s: float = 0.045) -> np.ndarra
     return (out / pk * 0.12).astype(np.float32)
 
 
+def _gen_swipe(sr: int = EXPECTED_SAMPLE_RATE, dur_s: float = 0.18) -> np.ndarray:
+    """A short original noise sweep for wipes when no library asset is available."""
+    rng = np.random.default_rng(73)
+    n = int(round(sr * dur_s))
+    noise = rng.standard_normal(n).astype(np.float32)
+    smooth = np.convolve(noise, np.ones(8, dtype=np.float32) / 8.0, mode='same')
+    envelope = np.sin(np.linspace(0.0, np.pi, n, dtype=np.float32)) ** 2
+    result = smooth * envelope
+    return (result / (float(np.max(np.abs(result))) + 1e-8) * 0.12).astype(np.float32)
+
+
 def _gen_pop(sr: int = EXPECTED_SAMPLE_RATE, dur_s: float = 0.08) -> np.ndarray:
     n = int(round(sr * dur_s))
     t = np.linspace(0.0, dur_s, n, dtype=np.float32)
@@ -95,6 +106,7 @@ def ensure_procedural_sfx_cache(cache_dir: Path | str = "caches/sfx") -> dict[st
     out.mkdir(parents=True, exist_ok=True)
     gens = {
         "whoosh": _gen_whoosh,
+        "swipe": _gen_swipe,
         "tick": _gen_tick,
         "pop": _gen_pop,
         "riser": _gen_riser,
