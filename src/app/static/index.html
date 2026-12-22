@@ -274,7 +274,8 @@
           <label for="idea" style="margin:0;">Idea or Full Story</label>
           <span id="wordCount" class="muted">0 words</span>
         </div>
-        <textarea id="idea" style="margin-top:6px;" placeholder="Paste a full story OR type a topic idea (e.g. ₹5,000/mo SIP vs Bank RD for 10 years)"></textarea>
+        <textarea id="idea" style="margin-top:6px;" placeholder="Without an AI key, paste your complete narration (at least 40 words). With a Gemini or Groq key, you can enter a short idea."></textarea>
+        <div class="muted">No AI key? Paste a complete English script. Short ideas need a Gemini or Groq key. Review all numbers and claims before publishing.</div>
       </div>
 
       <div>
@@ -300,7 +301,7 @@
 
       <div>
         <label for="sourcesInput">Official Sources (1–3 comma-separated)</label>
-        <input type="text" id="sourcesInput" value="SEBI Investor Education, AMFI India" placeholder="e.g. RBI, SEBI Investor Education, AMFI India" />
+        <input type="text" id="sourcesInput" placeholder="Optional: sources you actually used, e.g. RBI" />
       </div>
 
       <div id="portraitSection" hidden>
@@ -456,7 +457,7 @@
 
           <div class="tabs">
             <button type="button" class="tab-btn active" data-tab="beats" onclick="setTab('beats')">Beats &amp; Images <span class="kbd">1</span></button>
-            <button type="button" class="tab-btn" data-tab="script" onclick="setTab('script')">Script (EN + TE) <span class="kbd">2</span></button>
+            <button type="button" class="tab-btn" data-tab="script" onclick="setTab('script')">Script <span class="kbd">2</span></button>
             <button type="button" class="tab-btn" data-tab="credits" onclick="setTab('credits')">Credits &amp; Assets <span class="kbd">3</span></button>
           </div>
 
@@ -543,6 +544,7 @@
 const STAGES = ['script', 'voice', 'cutout', 'render'];
 let allJobs = [];
 let selectedJobId = null;
+let inspectedStatus = null;
 let selectedSync = null;
 let selectedScript = null;
 let selectedCredits = null;
@@ -789,11 +791,11 @@ async function submitJob() {
       lastId = data.job.id;
     }
     toast(`Queued ${ideas.length} reel(s)!`);
-    document.getElementById('idea').value = '';
-    updateWordCount();
     if (lastId) selectedJobId = lastId;
     if (planOnly) setTab('script');
     refreshAll();
+  } catch (error) {
+    toast('Could not connect to the local studio. Check that the server is running, then try again.', true);
   } finally {
     btn.disabled = false;
     btn.textContent = 'Generate 9:16 Reel';
@@ -894,6 +896,7 @@ async function inspectJob(id, autoPlay = false) {
   selectedJobId = id;
   renderQueue();
   const job = allJobs.find(j => j.id === id);
+  inspectedStatus = job ? job.status : null;
   document.getElementById('previewTitle').textContent = `Studio Preview — ${id}`;
   document.getElementById('previewMeta').textContent = job ? `Mode: ${job.mode || 'auto'} • Status: ${job.status}` : '';
 
@@ -1220,8 +1223,11 @@ async function refreshJobs() {
   if (!selectedJobId && allJobs.length) {
     const firstDone = allJobs.find(j => j.status === 'done') || allJobs[0];
     inspectJob(firstDone.id, false);
-  } else if (selectedJobId && activeJob && activeJob.id === selectedJobId) {
-    inspectJob(selectedJobId, false);
+  } else if (selectedJobId) {
+    const selected = allJobs.find(j => j.id === selectedJobId);
+    if (selected && (selected.status !== inspectedStatus || (activeJob && activeJob.id === selectedJobId))) {
+      inspectJob(selectedJobId, false);
+    }
   }
   renderQueue();
 }

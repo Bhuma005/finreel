@@ -387,7 +387,12 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
         elif os.environ.get("GROQ_API_KEY", "").strip():
             adapter = GroqAdapter()
         else:
-            raise ValueError("Neither GEMINI_API_KEY nor GROQ_API_KEY is set in environment.")
+            from src.script.local_script import build_local_storyboard
+
+            src_list = [s.strip() for s in str(job.get("sources") or "").split(",") if s.strip()]
+            sb = build_local_storyboard(job["idea"], creator_take=job.get("creator_take") or "", sources=src_list)
+            (job_dir / "script.json").write_text(sb.model_dump_json(indent=2), encoding="utf-8")
+            return None
 
         recent_sbs: list[dict[str, Any]] = []
         jobs_root = job_dir.parent

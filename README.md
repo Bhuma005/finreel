@@ -37,7 +37,7 @@ FinReel is a local-first studio for generating **English personal-finance vertic
    ```
 
 Kokoro downloads its open model on the first narration run. After that one-time download, voice synthesis runs locally without an Azure account or API key.
-Script generation currently requires a Gemini or Groq API key, even when the narration is local. The animated mode renders English captions and voice and currently supports 9:16 only. Select **2D animated explainer** in the studio; it does not require a portrait. Choose **Classic motion cards** to use the existing card and portrait options.
+Without an AI key, paste a complete English narration of at least 40 words; the studio splits your text into scenes locally and preserves its wording. A Gemini or Groq key is required to generate a script from a short idea. User-provided claims and calculations are not independently verified, so review them before publishing. The animated mode renders English captions and voice and currently supports 9:16 only. Select **2D animated explainer** in the studio; it does not require a portrait. Choose **Classic motion cards** to use the existing card and portrait options.
 
 ## Running FinReel Local Studio
 ```bash

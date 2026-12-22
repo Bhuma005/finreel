@@ -321,7 +321,8 @@ def create_app(
             validated_sb = Storyboard.model_validate(sb)
             for sc in validated_sb.scenes:
                 validate_indian_number_format(sc.english_text)
-            validate_hook_and_compliance(validated_sb)
+            if validated_sb.format_id != "user-script":
+                validate_hook_and_compliance(validated_sb)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Script validation failed: {exc}")
 
