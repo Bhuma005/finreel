@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from src.app.worker import default_stage_runner
+from src.script.local_script import build_local_storyboard
 
 
 def main() -> None:
@@ -18,11 +19,18 @@ def main() -> None:
     out = Path("outputs/cloud-sample").resolve()
     out.mkdir(parents=True, exist_ok=True)
     Path("video/public").mkdir(parents=True, exist_ok=True)
+    try:
+        speed = float(os.environ.get("FINREEL_VOICE_SPEED", "1.0"))
+    except ValueError as exc:
+        raise ValueError("Voice speed must be a number between 0.85 and 1.3.") from exc
+    if not 0.85 <= speed <= 1.3:
+        raise ValueError("Voice speed must be between 0.85 and 1.3.")
+    creator_take = os.environ.get("FINREEL_CREATOR_TAKE", "").strip()
     job = {
         "id": "cloud_sample", "job_dir": str(out), "idea": script,
-        "creator_take": "A small emergency fund can give you time to choose.",
-        "sources": "", "mode": "story", "avatar_pos": "none",
-        "visual_style": "animated", "music_choice": "none", "voice_speed": 1.0,
+        "creator_take": creator_take,
+        "sources": os.environ.get("FINREEL_SOURCES", "").strip(), "mode": "story", "avatar_pos": "none",
+        "visual_style": "animated", "music_choice": "none", "voice_speed": speed,
         "aspect_ratio": "9:16", "caption_language": "en", "headline_language": "en",
     }
     durations = {}
@@ -30,7 +38,12 @@ def main() -> None:
     for stage in ("script", "voice", "cutout", "render"):
         print(f"Starting {stage}", flush=True)
         stage_start = time.monotonic()
-        default_stage_runner(stage, job, {})
+        if stage == "script":
+            sources = [s.strip() for s in job["sources"].split(",") if s.strip()]
+            storyboard = build_local_storyboard(script, creator_take=creator_take, sources=sources)
+            (out / "script.json").write_text(storyboard.model_dump_json(indent=2), encoding="utf-8")
+        else:
+            default_stage_runner(stage, job, {})
         durations[stage] = round(time.monotonic() - stage_start, 2)
         print(f"Finished {stage}: {durations[stage]} seconds", flush=True)
     durations["pipeline_total"] = round(time.monotonic() - start, 2)
