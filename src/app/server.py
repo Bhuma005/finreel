@@ -40,7 +40,16 @@ def create_app(
     start_worker: bool = True,
 ) -> FastAPI:
     db = JobDatabase(db_path=db_path)
-    worker = JobWorker(db=db, stage_runner=stage_runner)
+    backend = os.environ.get("FINREEL_RENDER_BACKEND", "local").strip().lower()
+    if backend not in ("local", "github"):
+        raise ValueError("FINREEL_RENDER_BACKEND must be local or github.")
+    if backend == "github":
+        from src.app.github_cloud import GitHubCloud
+        from src.app.github_worker import GitHubWorker
+        cloud = GitHubCloud(os.environ.get("FINREEL_GITHUB_REPO", ""), os.environ.get("FINREEL_GITHUB_TOKEN", ""), os.environ.get("FINREEL_GITHUB_REF", "main"))
+        worker = GitHubWorker(db=db, cloud=cloud)
+    else:
+        worker = JobWorker(db=db, stage_runner=stage_runner)
     outputs_jobs_dir = Path(outputs_root)
     outputs_base_dir = outputs_jobs_dir.parent if outputs_jobs_dir.name == "jobs" else outputs_jobs_dir
 
@@ -136,6 +145,14 @@ def create_app(
                 status_code=400,
                 detail="Please enter 1–2 lines of your own take or worked example before generating.",
             )
+
+        if backend == "github":
+            if visual_style != "animated" or plan_only:
+                raise HTTPException(status_code=400, detail="GitHub cloud rendering currently supports 2D animation with a complete script only; classic and plan-only modes are unavailable.")
+            if len(idea.split()) < 40:
+                raise HTTPException(status_code=400, detail="GitHub cloud rendering currently requires a complete script of at least 40 words.")
+            if music_choice != "none" or photo is not None or bg_photo is not None:
+                raise HTTPException(status_code=400, detail="GitHub cloud rendering currently supports voice and automatic sound effects only; music and uploaded images are unavailable.")
 
         settings = db.get_settings()
         default_photo = Path(settings.get("default_photo_path") or "")
