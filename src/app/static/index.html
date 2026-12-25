@@ -628,6 +628,7 @@ const stageStartTimes = {};
     if (!url.startsWith('/api/')) return origFetch(input, init);
     const tok = localStorage.getItem('finreel_access_token') || '';
     const hdrs = new Headers(init.headers || {});
+    if (init.method && !['GET', 'HEAD', 'OPTIONS'].includes(init.method.toUpperCase())) hdrs.set('X-FinReel-Request', 'studio');
     if (tok && !hdrs.has('Authorization')) hdrs.set('Authorization', `Bearer ${tok}`);
     let res = await origFetch(input, { ...init, headers: hdrs });
     if (res.status === 401) {

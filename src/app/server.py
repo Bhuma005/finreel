@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hmac
+import base64
+import binascii
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -38,7 +40,16 @@ def create_app(
     start_worker: bool = True,
 ) -> FastAPI:
     db = JobDatabase(db_path=db_path)
-    worker = JobWorker(db=db, stage_runner=stage_runner)
+    backend = os.environ.get("FINREEL_RENDER_BACKEND", "local").strip().lower()
+    if backend not in ("local", "github"):
+        raise ValueError("FINREEL_RENDER_BACKEND must be local or github.")
+    if backend == "github":
+        from src.app.github_cloud import GitHubCloud
+        from src.app.github_worker import GitHubWorker
+        cloud = GitHubCloud(os.environ.get("FINREEL_GITHUB_REPO", ""), os.environ.get("FINREEL_GITHUB_TOKEN", ""), os.environ.get("FINREEL_GITHUB_REF", "main"))
+        worker = GitHubWorker(db=db, cloud=cloud)
+    else:
+        worker = JobWorker(db=db, stage_runner=stage_runner)
     outputs_jobs_dir = Path(outputs_root)
     outputs_base_dir = outputs_jobs_dir.parent if outputs_jobs_dir.name == "jobs" else outputs_jobs_dir
 
@@ -57,6 +68,24 @@ def create_app(
 
     @app.middleware("http")
     async def _require_token_if_configured(request: Request, call_next):
+        # Basic authentication lets native <video> and <audio> requests use the
+        # browser's normal credentials. Only use this behind an HTTPS proxy.
+        basic_password = os.environ.get("FINREEL_BASIC_PASSWORD", "")
+        if basic_password:
+            auth = request.headers.get("authorization") or ""
+            scheme, _, encoded = auth.partition(" ")
+            try:
+                decoded = base64.b64decode(encoded, validate=True).decode("utf-8") if scheme.lower() == "basic" else ""
+            except (binascii.Error, UnicodeDecodeError, ValueError):
+                decoded = ""
+            username, sep, password = decoded.partition(":")
+            valid_user = hmac.compare_digest(username.encode("utf-8"), b"finreel")
+            valid_password = hmac.compare_digest(password.encode("utf-8"), basic_password.encode("utf-8"))
+            if not sep or not (valid_user and valid_password):
+                return JSONResponse({"detail": "Unauthorized"}, status_code=401, headers={"WWW-Authenticate": 'Basic realm="FinReel", charset="UTF-8"'})
+            if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-finreel-request") != "studio":
+                return JSONResponse({"detail": "Missing request verification header"}, status_code=403)
+            return await call_next(request)
         token = (os.environ.get("FINREEL_ACCESS_TOKEN") or "").strip()
         if token and request.url.path.startswith("/api/"):
             auth = request.headers.get("authorization") or ""
@@ -116,6 +145,14 @@ def create_app(
                 status_code=400,
                 detail="Please enter 1–2 lines of your own take or worked example before generating.",
             )
+
+        if backend == "github":
+            if visual_style != "animated" or plan_only:
+                raise HTTPException(status_code=400, detail="GitHub cloud rendering currently supports 2D animation with a complete script only; classic and plan-only modes are unavailable.")
+            if len(idea.split()) < 40:
+                raise HTTPException(status_code=400, detail="GitHub cloud rendering currently requires a complete script of at least 40 words.")
+            if music_choice != "none" or photo is not None or bg_photo is not None:
+                raise HTTPException(status_code=400, detail="GitHub cloud rendering currently supports voice and automatic sound effects only; music and uploaded images are unavailable.")
 
         settings = db.get_settings()
         default_photo = Path(settings.get("default_photo_path") or "")
@@ -724,8 +761,8 @@ def _load_dotenv(env_path: Path | str = ".env") -> None:
 def main() -> None:
     _load_dotenv()
     host = (os.environ.get("FINREEL_HOST") or "127.0.0.1").strip()
-    if host not in ("127.0.0.1", "localhost", "::1") and not (os.environ.get("FINREEL_ACCESS_TOKEN") or "").strip():
-        raise RuntimeError("FINREEL_ACCESS_TOKEN must be set when binding FinReel outside localhost.")
+    if host not in ("127.0.0.1", "localhost", "::1") and not (os.environ.get("FINREEL_ACCESS_TOKEN") or "").strip() and not os.environ.get("FINREEL_BASIC_PASSWORD"):
+        raise RuntimeError("FINREEL_ACCESS_TOKEN or FINREEL_BASIC_PASSWORD must be set when binding FinReel outside localhost.")
     port = int(os.environ.get("FINREEL_APP_PORT", "8000"))
     app = create_app()
     uvicorn.run(app, host=host, port=port)
