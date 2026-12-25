@@ -1,8 +1,13 @@
 name: Cloud explainer render
+run-name: Cloud explainer ${{ inputs.request_id || 'manual' }}
 
 on:
   workflow_dispatch:
     inputs:
+      request_id:
+        description: 'Unique request identifier used to match a Studio job (optional).'
+        required: false
+        type: string
       script:
         description: 'Complete English narration, at least 40 words. Leave blank for the sample.'
         required: false
@@ -52,6 +57,7 @@ jobs:
       - name: Generate explainer
         env:
           FINREEL_SCRIPT: ${{ inputs.script }}
+          FINREEL_REQUEST_ID: ${{ inputs.request_id }}
           FINREEL_CREATOR_TAKE: ${{ inputs.creator_take }}
           FINREEL_SOURCES: ${{ inputs.sources }}
           FINREEL_VOICE_SPEED: ${{ inputs.voice_speed || '1.0' }}
