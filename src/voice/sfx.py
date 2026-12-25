@@ -213,11 +213,11 @@ def render_sfx_track(
     sfx_dir: Path | str = "caches/sfx",
     shortlist_dir: Path | str = "sfx/shortlist",
     sample_rate: int = EXPECTED_SAMPLE_RATE,
+    use_external_sfx: bool = False,
 ) -> tuple[Path, list[SfxEvent]]:
-    """Place SFX events with >= 1.5s spacing, peak aligned to event timestamp, <= (voice_peak - 14 dB)."""
+    """Place automatic procedural SFX with headroom. External shortlists require explicit opt-in."""
     sfx_paths = ensure_procedural_sfx_cache(sfx_dir)
-    freesound_paths = select_freesound_sfx(shortlist_dir, sample_rate=sample_rate)
-    # Use Freesound for whoosh, swipe, pop, riser; keep procedural tick & sting
+    freesound_paths = select_freesound_sfx(shortlist_dir, sample_rate=sample_rate) if use_external_sfx else {}
     resolved: dict[str, tuple[Path, str]] = {
         k: (p, "procedural") for k, p in sfx_paths.items()
     }

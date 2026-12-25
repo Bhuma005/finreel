@@ -98,7 +98,7 @@ def load_licensed_library(folder: Path | str) -> tuple[list[LicensedTrack], list
         if item.is_file() and item.suffix.lower() in AUDIO_EXTENSIONS:
             try:
                 valid.append(_parse_license_json(item))
-            except LicenseValidationError as exc:
+            except (LicenseValidationError, ValueError, TypeError, OSError) as exc:
                 warnings.append(str(exc))
     return valid, warnings
 

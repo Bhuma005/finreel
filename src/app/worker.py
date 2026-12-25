@@ -476,6 +476,7 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
 
         music_dir = settings.get("music_dir", "music")
         tracks, _ = load_licensed_library(music_dir)
+        tracks = [t for t in tracks if "youtube" in t.platforms_allowed]
         music_choice = (job.get("music_choice") or "auto").strip()
         selected_music = None
         if music_choice.lower() == "none":
@@ -486,13 +487,7 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
                 None,
             )
             if selected_music is None:
-                direct_m = (Path(music_dir) / Path(music_choice).name).resolve()
-                if direct_m.is_file():
-                    from types import SimpleNamespace
-
-                    selected_music = SimpleNamespace(
-                        audio_path=direct_m, bpm=95.0, title=direct_m.stem, source_url=""
-                    )
+                raise ValueError("Selected music needs complete license metadata listing YouTube. Choose None or a documented track.")
         if selected_music is None and music_choice.lower() != "none":
             selected_music = next(
                 (t for t in tracks if "691837" in t.source_url or t.title == "Easy Going Music Loop"),
@@ -572,6 +567,8 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             "motion_seed": motion_seed,
             "music_title": selected_music.title if selected_music else "",
             "music_url": selected_music.source_url if selected_music else "",
+            "music_license": selected_music.license_name if selected_music else "",
+            "music_attribution": selected_music.attribution_text if selected_music and selected_music.attribution_required else "",
             "beats": [
                 {
                     "sentenceId": b.sentence_id,
@@ -874,9 +871,14 @@ def default_stage_runner(stage: str, job: dict[str, Any], settings: dict[str, st
             "",
             f"Description:\n{sb.metadata.description}",
             "Voice: Local Kokoro TTS (am_adam; Apache-2.0)",
+            "Sound effects: FinReel procedural effects generated locally (CC0-1.0)",
         ]
         if sync_data.get("music_title"):
             lines.append(f"Music: {sync_data['music_title']} ({sync_data.get('music_url', '')})")
+            if sync_data.get("music_license"):
+                lines.append(f"Music license: {sync_data['music_license']}")
+            if sync_data.get("music_attribution"):
+                lines.append(f"Music attribution: {sync_data['music_attribution']}")
         if cut_meta.get("bg_attribution"):
             lines.append(f"Background: {cut_meta['bg_attribution']}")
         for cred in cut_meta.get("online_credits", []):

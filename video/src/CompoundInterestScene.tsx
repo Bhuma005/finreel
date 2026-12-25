@@ -53,6 +53,6 @@ export const CompoundInterestScene:React.FC<SyncedReelProps>=({audioSrc,beats,di
   <div style={{position:'absolute',top:'7%',left:'7%',color:'#197b6c',fontSize:26,fontWeight:800,letterSpacing:2}}>COMPOUND INTEREST · EXAMPLE</div>
   <div style={{position:'absolute',top:'11%',left:'7%',right:'7%',fontSize:61,lineHeight:1.08,fontWeight:800,color:'#233f4c'}}>{titles[n-1]}</div>
   {caption&&<div style={{position:'absolute',bottom:'20%',left:'7%',right:'7%',padding:'18px 24px',borderRadius:16,background:'#203849ef',color:'#fff',textAlign:'center',fontWeight:700,fontSize:42,lineHeight:1.2}}>{caption}</div>}
-  <div style={{position:'absolute',bottom:'3%',left:'5%',right:'5%',textAlign:'center',fontSize:19,color:'#53716d'}}>{disclaimerText||'Educational only, not investment advice'}</div>
+  <div style={{position:'absolute',bottom:'5%',left:'5%',right:'5%',textAlign:'center',fontSize:29,fontWeight:700,color:'#365c57',textShadow:'0 1px 2px #ffffff'}}>{disclaimerText||'Educational only, not investment advice'}</div>
  </AbsoluteFill>;
 };

@@ -539,13 +539,13 @@ def create_app(
 
     @app.get("/api/music")
     def list_music_tracks() -> dict[str, Any]:
+        from src.voice.audio_library import load_licensed_library
+
         music_dir = Path(db.get_settings().get("music_dir") or "music")
-        if not music_dir.is_dir():
-            return {"tracks": []}
+        tracks, _ = load_licensed_library(music_dir)
         items = [
-            {"name": p.name, "title": p.stem.replace("_", " "), "url": f"/api/music/{p.name}"}
-            for p in sorted(music_dir.iterdir())
-            if p.is_file() and p.suffix.lower() in {".wav", ".mp3", ".ogg"}
+            {"name": t.audio_path.name, "title": t.title, "url": f"/api/music/{t.audio_path.name}"}
+            for t in tracks if "youtube" in t.platforms_allowed
         ]
         return {"tracks": items}
 
@@ -577,14 +577,11 @@ def create_app(
 
     @app.get("/api/sfx/{kind}")
     def get_sfx_preview(kind: str) -> FileResponse:
-        from src.voice.sfx import ensure_procedural_sfx_cache, select_freesound_sfx
+        from src.voice.sfx import ensure_procedural_sfx_cache
 
         clean = kind.strip().lower()
         if clean not in {"whoosh", "swipe", "pop", "riser", "tick", "sting"}:
             raise HTTPException(status_code=404, detail="Unknown SFX kind.")
-        freesound = select_freesound_sfx("sfx/shortlist")
-        if clean in freesound and freesound[clean].is_file():
-            return FileResponse(freesound[clean], media_type="audio/mpeg")
         proc = ensure_procedural_sfx_cache("caches/sfx")
         if clean in proc and proc[clean].is_file():
             return FileResponse(proc[clean], media_type="audio/wav")

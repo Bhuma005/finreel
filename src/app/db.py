@@ -259,6 +259,7 @@ class JobDatabase:
             "channel_name",
             "default_photo_path",
             "disclaimer_text",
+            "allow_ai_images",
         }
         with self._lock, self._connect() as conn:
             for k, v in updates.items():

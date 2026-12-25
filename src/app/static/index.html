@@ -219,6 +219,65 @@
     .toast.ok { border-color: var(--good); color: var(--good); }
     .toast.err { border-color: var(--bad); color: var(--bad); }
     .kbd { font-size: 10px; padding: 2px 5px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); }
+    /* Studio redesign: a focused creation workspace with a clear preview and queue. */
+    :root { --bg:#0c1118; --panel:#151d27; --panel-2:#1c2833; --border:#2a3943; --border-hi:#42605b; --text:#f4f8f4; --muted:#a6b9b3; --accent:#69c9a4; --accent-soft:rgba(105,201,164,.13); --blue:#94d7c2; }
+    body.light { --bg:#edf3ee; --panel:#fff; --panel-2:#f0f6f2; --border:#d8e5dc; --border-hi:#b0cabe; --text:#203a33; --muted:#5c766b; --accent:#217b5c; --accent-soft:rgba(33,123,92,.1); }
+    [hidden] { display:none !important; }
+    body { font-family: 'Segoe UI',system-ui,sans-serif; background:radial-gradient(ellipse at 12% 0%,#172d29 0%,var(--bg) 44%); }
+    body.light { background:radial-gradient(ellipse at 12% 0%,#e1f2e7 0%,var(--bg) 45%); }
+    .topbar { padding:15px clamp(18px,3vw,42px); background:var(--panel); border-bottom:1px solid var(--border); gap:20px; }
+    .brand-logo { width:44px;height:44px;border-radius:15px;background:linear-gradient(140deg,#a4e5c3,#42a987);color:#10362a;font-size:18px;box-shadow:0 8px 20px #0003; }
+    .brand h1 { font-size:18px;letter-spacing:-.035em; }
+    .brand span { font-size:12px; }
+    .topbar-right { gap:8px;justify-content:flex-end; }
+    .studio { max-width:1900px;grid-template-columns:minmax(325px,400px) minmax(430px,1fr) minmax(270px,320px);gap:18px;padding:26px clamp(18px,3vw,42px) 44px;align-items:start; }
+    .workspace-intro { grid-column:1/-1;display:flex;justify-content:space-between;align-items:end;gap:24px;padding:4px 2px 2px; }
+    .workspace-intro .eyebrow { color:var(--accent);font-weight:800;font-size:11px;text-transform:uppercase;letter-spacing:.15em; }
+    .workspace-intro h2 { font-size:clamp(25px,2.5vw,35px);letter-spacing:-.045em;margin:7px 0 5px;line-height:1.1; }
+    .workspace-intro p { color:var(--muted);margin:0;font-size:14px;line-height:1.5; }
+    .workflow-pill { border:1px solid var(--border);background:var(--panel);border-radius:14px;padding:11px 15px;color:var(--muted);font-size:12px;white-space:nowrap; }
+    .workflow-pill strong { color:var(--text); }
+    .panel { border-radius:22px;padding:21px;gap:16px;box-shadow:0 18px 50px #0002;min-width:0; }
+    .panel-title { font-size:16px;letter-spacing:-.02em;gap:10px; }
+    .panel-title .muted { font-weight:500; }
+    .compose-intro { background:linear-gradient(135deg,rgba(105,201,164,.14),rgba(105,201,164,.03));border:1px solid var(--border);border-radius:16px;padding:14px 15px; }
+    .compose-intro strong { display:block;font-size:14px;margin-bottom:4px; }
+    .compose-intro span { display:block;color:var(--muted);font-size:12px;line-height:1.45; }
+    label { font-size:12px;letter-spacing:.015em;margin-bottom:7px; }
+    textarea,input[type="text"],input[type="search"],select { border-radius:12px !important;border:1px solid var(--border) !important;background:var(--bg) !important;color:var(--text) !important;padding:11px 12px !important;font:inherit !important;font-size:13px !important; }
+    textarea { min-height:154px;line-height:1.55; }
+    textarea:focus-visible,input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible { outline:3px solid var(--accent);outline-offset:2px; }
+    .seg { background:var(--bg);padding:5px;border-radius:13px; }
+    .seg button { border-radius:9px;padding:9px 6px; }
+    .seg button.active { background:var(--accent);color:#10362a; }
+    button { transition:transform .15s,filter .15s,border-color .15s; }
+    button:hover:not(:disabled) { filter:brightness(1.08); }
+    button:active:not(:disabled) { transform:translateY(1px); }
+    button:disabled,select:disabled { opacity:.5;cursor:not-allowed; }
+    .btn-primary { background:var(--accent);color:#10362a;padding:14px;border-radius:13px; }
+    .btn-good { background:#28795e; }
+    .btn-danger { background:#482b31;color:#ffd0d0; }
+    .chip { padding:7px 10px;background:var(--panel-2);border-color:var(--border);font-size:11px; }
+    .chip:hover { border-color:var(--accent); }
+    .advanced { border:1px solid var(--border);background:var(--bg);border-radius:14px; }
+    .advanced summary { cursor:pointer;padding:13px 14px;font-weight:750;font-size:12px;color:var(--text); }
+    .advanced-body { display:flex;flex-direction:column;gap:16px;padding:4px 14px 15px; }
+    .render-note { color:var(--muted);font-size:11px;line-height:1.5;padding:0 2px; }
+    .render-note strong { color:var(--text); }
+    .stage-top { grid-template-columns:minmax(205px,285px) minmax(0,1fr);gap:20px; }
+    .phone-frame { border-radius:28px;background:#080b0b;border-color:#3f5752;padding:9px; }
+    .phone-screen { border-radius:19px; }
+    .phone-empty { font-size:13px;line-height:1.5; }
+    .timeline-box,.beat-card,.job-card { border-radius:15px;padding:14px; }
+    .queue-list { max-height:850px; }
+    .job-card.selected { border-color:var(--accent);box-shadow:0 0 0 1px var(--accent-soft); }
+    .tabs { gap:5px;flex-wrap:wrap; }
+    .tab-btn { padding:9px 12px; }
+    .drawer { border-radius:20px;box-shadow:0 24px 80px #0006; }
+    @media(max-width:1350px) { .studio { grid-template-columns:minmax(310px,360px) minmax(0,1fr); } .col-queue { grid-column:1/-1; } .queue-list { max-height:500px; } }
+    @media(max-width:900px) { .studio { grid-template-columns:1fr;padding:20px 16px 40px; } .workspace-intro { align-items:start;flex-direction:column;gap:12px; } .col-queue { grid-column:auto; } .stage-top { grid-template-columns:1fr; } .phone-frame { max-width:320px;margin:0 auto; } .topbar { position:static;flex-wrap:wrap; } }
+    @media(max-width:520px) { .topbar-right { justify-content:flex-start; } .panel { padding:17px; } .workflow-pill { white-space:normal; } .advanced-body > div[style*="grid-template-columns"] { grid-template-columns:1fr !important; } }
+    @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation-duration:.01ms !important;transition-duration:.01ms !important; } }
   </style>
 </head>
 <body>
@@ -226,8 +285,8 @@
     <div class="brand">
       <div class="brand-logo">FR</div>
       <div>
-        <h1>FinReel Local Studio</h1>
-        <span>Plan Gate • Openverse Bulk Media • Remotion 9:16 • Shortcuts: <span class="kbd">Space</span> <span class="kbd">←</span> <span class="kbd">→</span></span>
+        <h1>FinReel Studio</h1>
+        <span>Your local finance video workspace</span>
       </div>
     </div>
     <div class="topbar-right">
@@ -241,12 +300,17 @@
   </header>
 
   <main class="studio">
+    <div class="workspace-intro">
+      <div><div class="eyebrow">Your creative workspace</div><h2>Make finance easier to understand.</h2><p>Turn an original idea into a narrated explainer, then review every scene before sharing.</p></div>
+      <div class="workflow-pill"><strong>01</strong> Write &nbsp; → &nbsp; <strong>02</strong> Generate &nbsp; → &nbsp; <strong>03</strong> Review</div>
+    </div>
     <!-- LEFT: CREATE REEL -->
-    <section class="panel">
+    <section class="panel compose-panel" aria-label="Create a new video">
       <div class="panel-title">
-        <span>Create New Reel</span>
-        <span class="muted">≤ 50s target</span>
+        <span>Create a video</span>
+        <span class="muted">Vertical · 9:16</span>
       </div>
+      <div class="compose-intro"><strong>Start with your story</strong><span>Local English narration, captions and sound effects are added automatically.</span></div>
 
       <div>
         <label>Reel Mode</label>
@@ -260,12 +324,11 @@
       </div>
 
       <div>
-        <label>Quick Presets</label>
+        <label>Try an example script</label>
         <div class="chips">
-          <button type="button" class="chip" onclick="usePreset('story', 'A millionaire walked into a village bank in simple clothes asking for a small loan. The young officer laughed and rejected him. Next day he returned in a suit and taught a lesson: true wealth is invisible.')">Village Bank Story</button>
-          <button type="button" class="chip" onclick="usePreset('story', 'Rahul deposited 1 lakh rupees in a bank thinking his money was safe. Years later prices skyrocketed and his purchasing power vanished. Inflation quietly steals idle cash.')">Inflation Thief</button>
-          <button type="button" class="chip" onclick="usePreset('math', '₹5,000/mo SIP at 12% vs Bank RD at 6.5% for 15 years — see the real wealth gap.')">₹5k SIP vs RD</button>
-          <button type="button" class="chip" onclick="usePreset('math', 'Saving ₹100 daily instead of impulse coffee and gadgets for 20 years at 12% return.')">₹100/day Habit</button>
+          <button type="button" class="chip" onclick="usePreset('story', 'An unexpected scooter repair can make a tight month harder. Maya starts an emergency fund for expenses she cannot predict. She puts aside ₹500 each month for six months. That adds up to ₹3,000, assuming no interest. When a repair happens, she can use some of the fund. The right amount depends on her situation and budget.', '₹500 each month for six months adds up to ₹3,000 before interest.')">Emergency fund</button>
+          <button type="button" class="chip" onclick="usePreset('story', 'Imagine a basket costs ₹100 today. A year later the same basket costs ₹110. That is a ₹10 increase, or 10 percent for this basket. With the same ₹100, you now need another ₹10 to buy it. This is a simple example of purchasing power. One basket does not measure the overall inflation rate.', 'The example compares one basket, not the overall inflation rate.')">Purchasing power</button>
+          <button type="button" class="chip" onclick="usePreset('story', 'A budget shows where money comes from and where it goes. Imagine Ravi receives ₹10,000 this month and spends ₹7,000 on planned expenses. That leaves ₹3,000 before any other spending. He can review his needs, make room for goals, and adjust the plan when expenses change. This example is not a recommendation for a particular budget.', 'In this example, ₹10,000 minus ₹7,000 leaves ₹3,000 before other spending.')">Simple budget</button>
         </div>
       </div>
 
@@ -304,6 +367,7 @@
         <input type="text" id="sourcesInput" placeholder="Optional: sources you actually used, e.g. RBI" />
       </div>
 
+      <details class="advanced"><summary>Video, voice &amp; advanced settings</summary><div class="advanced-body">
       <div id="portraitSection" hidden>
         <label for="photo">Creator Portrait Photo (min 480×480)</label>
         <div class="dropzone" id="dropzone" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.getElementById('photo').click()}" onclick="document.getElementById('photo').click()">
@@ -410,19 +474,21 @@
         <span>Batch Mode (1 reel per line)</span>
         <input type="checkbox" id="batchMode" />
       </label>
+      </div></details>
 
       <label class="toggle-row">
         <span>Plan Script First (review &amp; edit before render)</span>
         <input type="checkbox" id="planOnly" />
       </label>
 
-      <button type="button" class="btn-primary" id="genBtn" onclick="submitJob()">Generate 9:16 Reel</button>
+      <button type="button" class="btn-primary" id="genBtn" onclick="submitJob()">Create my explainer →</button>
+      <div class="render-note"><strong>Before publishing:</strong> review the script, numbers, captions and asset rights. The video includes your educational disclaimer.</div>
     </section>
 
     <!-- CENTER: PREVIEW + TIMELINE + INSPECTOR -->
-    <section class="panel">
+    <section class="panel preview-panel" aria-label="Video preview and review">
       <div class="panel-title">
-        <span id="previewTitle">Studio Preview</span>
+        <span id="previewTitle">Your preview</span>
         <span id="previewMeta" class="muted">Select a reel from the queue</span>
       </div>
 
@@ -604,9 +670,10 @@ function setMode(m) {
   });
 }
 
-function usePreset(mode, text) {
+function usePreset(mode, text, take = '') {
   setMode(mode);
   document.getElementById('idea').value = text;
+  document.getElementById('creatorTake').value = take;
   updateWordCount();
 }
 
@@ -798,7 +865,7 @@ async function submitJob() {
     toast('Could not connect to the local studio. Check that the server is running, then try again.', true);
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Generate 9:16 Reel';
+    btn.textContent = 'Create my explainer →';
   }
 }
 

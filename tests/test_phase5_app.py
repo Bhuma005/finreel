@@ -36,6 +36,54 @@ def test_swipe_sound_available_without_downloads(tmp_path: Path):
     assert len(events) == 1 and events[0].kind == 'swipe' and events[0].source == 'procedural'
 
 
+def test_automatic_sfx_does_not_use_unverified_shortlist(tmp_path: Path, monkeypatch):
+    import src.voice.sfx as sfx
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError('automatic effects should not inspect external samples')
+
+    monkeypatch.setattr(sfx, 'select_freesound_sfx', unexpected)
+    _, events = sfx.render_sfx_track(3.0, [(1.0, 'whoosh')], -3.0, tmp_path / 'track.wav',
+                                     sfx_dir=tmp_path / 'generated')
+    assert events and events[0].source == 'procedural'
+
+
+def test_sfx_preview_matches_automatic_procedural_effect(tmp_path: Path, monkeypatch):
+    import src.voice.sfx as sfx
+
+    monkeypatch.setattr(sfx, 'select_freesound_sfx', lambda *a, **k: (_ for _ in ()).throw(AssertionError('external sample selected')))
+    app = create_app(db_path=tmp_path / 'jobs.db', outputs_root=tmp_path / 'jobs', start_worker=False)
+    with TestClient(app) as client:
+        response = client.get('/api/sfx/swipe')
+    assert response.status_code == 200
+    assert response.headers['content-type'].startswith('audio/wav')
+
+
+def test_music_list_requires_documented_youtube_rights(tmp_path: Path):
+    import json
+
+    music = tmp_path / 'music'
+    music.mkdir()
+    (music / 'undocumented.mp3').write_bytes(b'not used')
+    (music / 'documented.mp3').write_bytes(b'not used')
+    (music / 'documented.license.json').write_text(json.dumps({
+        'title':'Documented', 'artist':'Test', 'source_url':'https://example.com',
+        'license_name':'Test license', 'license_url':'https://example.com/license',
+        'attribution_required':True, 'attribution_text':'Credit artist',
+        'platforms_allowed':['youtube'], 'downloaded_on':'2026-01-01', 'bpm':90, 'mood':'calm',
+    }), encoding='utf-8')
+    app = create_app(db_path=tmp_path / 'jobs.db', outputs_root=tmp_path / 'jobs', start_worker=False)
+    app.state.db.update_settings({'music_dir':str(music)})
+    with TestClient(app) as client:
+        names = [t['name'] for t in client.get('/api/music').json()['tracks']]
+    assert names == ['documented.mp3']
+
+
+def test_ai_illustration_setting_is_saved(tmp_path: Path):
+    db = JobDatabase(tmp_path / 'jobs.db')
+    assert db.update_settings({'allow_ai_images':'true'})['allow_ai_images'] == 'true'
+
+
 def test_animated_job_needs_no_portrait_and_persists_style(tmp_path: Path) -> None:
     app = create_app(db_path=tmp_path / 'jobs.db', outputs_root=tmp_path / 'jobs', start_worker=False)
     with TestClient(app) as client:
