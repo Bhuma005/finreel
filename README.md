@@ -49,6 +49,12 @@ Then open **http://127.0.0.1:8000** in your browser.
 
 FinReel is a local application, not a static GitHub Pages site: rendering requires a persistent Python process, FFmpeg, Node/Remotion, local model storage, and CPU resources. Pushing this repository to GitHub does not deploy a running application. The server binds to localhost by default; avoid exposing the local studio directly to the public internet.
 
+## GitHub Actions cloud render
+
+The **Cloud explainer render** workflow runs the portrait-free animated pipeline on a GitHub-hosted Linux runner. Once this workflow is on the default branch, open **Actions → Cloud explainer render → Run workflow**, paste a complete English narration of at least 40 words, and run it. Leave the input blank to use the emergency-fund sample. Download `finreel-cloud-render` from the completed run; it includes the video, narration, sync data and stage timings. Artifacts expire after seven days.
+
+This is a batch render, not a hosted Studio interface. The workflow does not generate a story from a title. It uses local Kokoro narration and procedural sound effects without Azure or an LLM key. Model downloads and setup make the first run slower. Scripts and workflow results on a public repository may be visible to others; do not enter secrets or private material. Captions use estimated timings, and topic-based illustrated scenes may not match every sentence: review the video, audio, claims and licenses before publishing.
+
 ## Running Tests & Type Checks
 ```bash
 # Python test suite
