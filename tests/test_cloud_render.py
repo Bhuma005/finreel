@@ -62,3 +62,31 @@ def test_short_idea_can_produce_plan_with_configured_provider(tmp_path, monkeypa
     result = json.loads(Path("outputs/cloud-sample/result.json").read_text(encoding="utf-8"))
     assert result["status"] == "planned"
     assert not Path("outputs/cloud-sample/video.mp4").exists()
+
+
+def test_private_render_loads_and_stores_only_through_database(tmp_path, monkeypatch, capsys):
+    from src.app import postgres_db
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("FINREEL_PRIVATE_JOB_ID", "job_123")
+    monkeypatch.setenv("FINREEL_REQUEST_ID", "req_123")
+    monkeypatch.setenv("FINREEL_DATABASE_URL", "postgresql://test")
+    monkeypatch.delenv("FINREEL_PLAN_ONLY", raising=False)
+    private_text = "A private story about saving money. " * 10
+    class FakeDB:
+        saved = {}
+        def __init__(self, dsn): pass
+        def get_job(self, job_id):
+            return {"idea": private_text, "plan_only": 0, "voice_speed": 1.0, "creator_take": "private take", "sources": "private source"}
+        def restore_files(self, job_id, directory, names):
+            (directory / "cloud-request.json").write_text(json.dumps({"request_id": "req_123"}), encoding="utf-8")
+        def store_files(self, job_id, directory, names):
+            for name in names:
+                if (directory / name).is_file(): self.saved[name] = (directory / name).read_bytes()
+    monkeypatch.setattr(postgres_db, "PostgresJobDatabase", FakeDB)
+    def fake_stage(stage, job, settings):
+        if stage == "render": (Path(job["job_dir"]) / "video.mp4").write_bytes(b"video")
+    monkeypatch.setattr(cloud_render, "default_stage_runner", fake_stage)
+    cloud_render.main()
+    assert FakeDB.saved["video.mp4"] == b"video"
+    assert json.loads(FakeDB.saved["result.json"])["status"] == "done"
+    assert private_text not in capsys.readouterr().out

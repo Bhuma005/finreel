@@ -76,7 +76,8 @@ class GitHubWorker:
                 if hasattr(self.db, "store_files"):
                     self.db.store_files(job_id, job_dir, ["cloud-request.json"])
                 self.db.update_job(job_id, status="render", error="")
-                self.cloud.dispatch(state["request_id"], job["idea"], job.get("creator_take") or "", job.get("sources") or "", float(job.get("voice_speed") or 1), bool(job.get("plan_only")))
+                private_job_id = job_id if hasattr(self.db, "restore_files") else ""
+                self.cloud.dispatch(state["request_id"], job["idea"], job.get("creator_take") or "", job.get("sources") or "", float(job.get("voice_speed") or 1), bool(job.get("plan_only")), private_job_id)
                 state["dispatch"] = "sent"
                 write_state(state)
                 if hasattr(self.db, "store_files"):
@@ -98,6 +99,11 @@ class GitHubWorker:
             expected_status = "planned" if job.get("plan_only") else "done"
             if result.get("request_id") != state["request_id"] or result.get("status") != expected_status:
                 raise RuntimeError("The downloaded render did not match the requested job.")
+            if hasattr(self.db, "restore_files"):
+                output_names = ["video.mp4", "metadata.txt", "script.json", "sync.json", "timings.json", "voice_mix.wav", "cutout_meta.json"]
+                for name in output_names:
+                    (job_dir / name).unlink(missing_ok=True)
+                self.db.restore_files(job_id, job_dir, output_names)
             if expected_status == "planned":
                 if not (job_dir / "script.json").is_file():
                     raise RuntimeError("The downloaded plan is missing its script.")
@@ -105,15 +111,11 @@ class GitHubWorker:
                 narration = " ".join(str(scene.get("english_text") or "").strip() for scene in storyboard.get("scenes", []))
                 if len(narration.split()) < 40:
                     raise RuntimeError("The generated plan does not contain a complete narration.")
-                if hasattr(self.db, "store_files"):
-                    self.db.store_files(job_id, job_dir, ["script.json", "result.json", "timings.json"])
                 self.db.update_job(job_id, status="planned", last_completed_stage="script", error="", idea=narration)
                 return True
             required = [job_dir / name for name in ("video.mp4", "metadata.txt", "script.json", "sync.json")]
             if not all(path.is_file() for path in required):
                 raise RuntimeError("The downloaded render is missing required files.")
-            if hasattr(self.db, "store_files"):
-                self.db.store_files(job_id, job_dir, ["video.mp4", "metadata.txt", "script.json", "sync.json", "result.json", "timings.json", "voice_mix.wav", "cutout_meta.json"])
             self.db.update_job(job_id, status="done", last_completed_stage="render", error="", video_path=str(required[0]), metadata_path=str(required[1]))
         except (httpx.TimeoutException, httpx.NetworkError):
             # A timed-out dispatch may still have succeeded. Keep its recorded

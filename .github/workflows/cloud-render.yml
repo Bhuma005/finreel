@@ -8,6 +8,10 @@ on:
         description: 'Unique request identifier used to match a Studio job (optional).'
         required: false
         type: string
+      private_job_id:
+        description: 'Internal database job ID. Leave blank for a manual script render.'
+        required: false
+        type: string
       script:
         description: 'Complete English narration, at least 40 words. Leave blank for the sample.'
         required: false
@@ -63,6 +67,8 @@ jobs:
         env:
           FINREEL_SCRIPT: ${{ inputs.script }}
           FINREEL_REQUEST_ID: ${{ inputs.request_id }}
+          FINREEL_PRIVATE_JOB_ID: ${{ inputs.private_job_id }}
+          FINREEL_DATABASE_URL: ${{ secrets.FINREEL_DATABASE_URL }}
           FINREEL_CREATOR_TAKE: ${{ inputs.creator_take }}
           FINREEL_SOURCES: ${{ inputs.sources }}
           FINREEL_VOICE_SPEED: ${{ inputs.voice_speed || '1.0' }}
@@ -72,11 +78,19 @@ jobs:
           OMP_NUM_THREADS: '4'
           MKL_NUM_THREADS: '4'
         run: uv run python -m scripts.cloud_render
-      - name: Save video and production details
-        if: always()
+      - name: Save manual render and production details
+        if: always() && inputs.private_job_id == ''
         uses: actions/upload-artifact@v4
         with:
           name: finreel-cloud-render
           path: outputs/cloud-sample/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Save private render status only
+        if: always() && inputs.private_job_id != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: finreel-cloud-render
+          path: outputs/cloud-sample/result.json
           if-no-files-found: warn
           retention-days: 7

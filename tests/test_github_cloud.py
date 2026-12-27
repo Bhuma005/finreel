@@ -36,3 +36,16 @@ def test_download_rejects_zip_paths_outside_allowlist(tmp_path):
     cloud.download_artifact(42, tmp_path / "result")
     assert (tmp_path / "result/video.mp4").read_bytes() == b"sample"
     assert not (tmp_path / "escape.txt").exists()
+
+
+def test_private_dispatch_does_not_send_script_or_profile_to_github():
+    captured = []
+    def handler(req):
+        captured.append(req)
+        return httpx.Response(204)
+    cloud = GitHubCloud("owner/repo", "test-token", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    cloud.dispatch("req_123", "a private narration", "private take", "private source", private_job_id="job_123")
+    assert b"private narration" not in captured[0].content
+    assert b"private take" not in captured[0].content
+    assert b"private source" not in captured[0].content
+    assert b'"private_job_id":"job_123"' in captured[0].content

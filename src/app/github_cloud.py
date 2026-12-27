@@ -30,16 +30,21 @@ class GitHubCloud:
         self.headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
         self.base = f"https://api.github.com/repos/{repo}/actions"
 
-    def dispatch(self, request_id: str, script: str, creator_take: str = "", sources: str = "", voice_speed: float = 1.0, plan_only: bool = False) -> None:
+    def dispatch(self, request_id: str, script: str, creator_take: str = "", sources: str = "", voice_speed: float = 1.0, plan_only: bool = False, private_job_id: str = "") -> None:
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", request_id):
             raise ValueError("Invalid request ID.")
-        if not script.strip():
+        if not script.strip() and not private_job_id:
             raise ValueError("A title or complete script is required.")
+        if private_job_id and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", private_job_id):
+            raise ValueError("Invalid private job ID.")
         if not 0.85 <= voice_speed <= 1.3:
             raise ValueError("Voice speed must be between 0.85 and 1.3.")
+        inputs = {"request_id": request_id, "private_job_id": private_job_id}
+        if not private_job_id:
+            inputs.update({"script": script, "creator_take": creator_take, "sources": sources, "voice_speed": str(voice_speed), "plan_only": "true" if plan_only else "false"})
         response = self.client.post(f"{self.base}/workflows/{self.WORKFLOW}/dispatches", headers=self.headers, json={
             "ref": self.ref,
-            "inputs": {"request_id": request_id, "script": script, "creator_take": creator_take, "sources": sources, "voice_speed": str(voice_speed), "plan_only": "true" if plan_only else "false"},
+            "inputs": inputs,
         })
         response.raise_for_status()
 
