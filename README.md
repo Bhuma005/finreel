@@ -55,6 +55,14 @@ The **Cloud explainer render** workflow runs the portrait-free animated pipeline
 
 This is a batch render, not a hosted Studio interface. The workflow does not generate a story from a title. It uses local Kokoro narration and procedural sound effects without Azure or an LLM key. Model downloads and setup make the first run slower. Scripts and workflow results on a public repository may be visible to others; do not enter secrets or private material. Captions use estimated timings, and topic-based illustrated scenes may not match every sentence: review the video, audio, claims and licenses before publishing.
 
+### Experimental GitHub-backed Studio
+
+The Studio can be started with `FINREEL_RENDER_BACKEND=github`, `FINREEL_GITHUB_REPO=owner/repository`, `FINREEL_GITHUB_REF=main`, and a server-side `FINREEL_GITHUB_TOKEN` that can dispatch Actions and read runs and artifacts. The selected ref must contain the matching cloud-render workflow. `Dockerfile.cloud-ui` packages a lightweight web process; the video and local narration run on GitHub, not in that container. This mode currently accepts complete English scripts of at least 40 words and 2D portrait-free renders with automatic sound effects. Classic style, uploads, music, plan-only editing, changes to completed scenes, and title-only generation are not supported in this mode.
+
+Set a strong `FINREEL_BASIC_PASSWORD` in the host's secret manager and serve the application only behind HTTPS; the browser's Basic-auth username is `finreel`. The password protects pages and native audio/video requests, and state-changing API requests require the Studio request header. Do not expose the older bearer-only local mode as a public site. The host should also provide login rate limiting and access controls. Do not put GitHub credentials in source files, workflow inputs or browser code.
+
+**Not ready for a persistent public deployment:** the Studio's SQLite queue, cloud-request records and downloaded videos are stored on its filesystem. Ephemeral or sleeping web hosts can lose job state, and the current implementation does not restore it from GitHub. Actions artifacts expire after seven days. The app does not currently cancel an in-flight cloud render when a user closes the page. Use persistent storage and perform a separate security review before exposing it.
+
 ## Running Tests & Type Checks
 ```bash
 # Python test suite

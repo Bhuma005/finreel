@@ -18,6 +18,7 @@ class GitHubCloud:
     WORKFLOW = "cloud-render.yml"
     ALLOWED_FILES = {"video.mp4", "metadata.txt", "script.json", "sync.json", "result.json", "timings.json", "voice_mix.wav"}
     MAX_UNCOMPRESSED = 200 * 1024 * 1024
+    MAX_ARCHIVE = 64 * 1024 * 1024
 
     def __init__(self, repo: str, token: str, ref: str = "main", client: httpx.Client | None = None):
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
@@ -62,10 +63,16 @@ class GitHubCloud:
         if len(artifacts) != 1:
             raise RuntimeError("Expected one unexpired render artifact.")
         artifact_id = int(artifacts[0]["id"])
-        response = self.client.get(f"{self.base}/artifacts/{artifact_id}/zip", headers=self.headers, timeout=120)
-        response.raise_for_status()
+        archive_data = io.BytesIO()
+        with self.client.stream("GET", f"{self.base}/artifacts/{artifact_id}/zip", headers=self.headers, timeout=120) as response:
+            response.raise_for_status()
+            for chunk in response.iter_bytes():
+                if archive_data.tell() + len(chunk) > self.MAX_ARCHIVE:
+                    raise ValueError("Render artifact download is too large.")
+                archive_data.write(chunk)
+        archive_data.seek(0)
         destination.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        with zipfile.ZipFile(archive_data) as archive:
             entries = [entry for entry in archive.infolist() if not entry.is_dir()]
             if sum(entry.file_size for entry in entries) > self.MAX_UNCOMPRESSED:
                 raise ValueError("Render artifact is too large.")

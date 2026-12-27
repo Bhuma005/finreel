@@ -286,7 +286,7 @@
       <div class="brand-logo">FR</div>
       <div>
         <h1>FinReel Studio</h1>
-        <span>Your local finance video workspace</span>
+        <span id="workspaceLabel">Your local finance video workspace</span>
       </div>
     </div>
     <div class="topbar-right">
@@ -294,7 +294,7 @@
       <div class="kpi-pill">Done: <strong id="kpiDone">0</strong></div>
       <div class="kpi-pill">Disk: <strong id="diskInfo">—</strong></div>
       <button type="button" class="btn-secondary" onclick="toggleTheme()" id="themeBtn">☀ Light</button>
-      <button type="button" class="btn-secondary" onclick="openSettings()">Settings</button>
+      <button type="button" id="settingsBtn" class="btn-secondary" onclick="openSettings()">Settings</button>
       <button type="button" class="btn-danger" onclick="cleanupDisk()">Delete Old Renders</button>
     </div>
   </header>
@@ -338,7 +338,7 @@
           <span id="wordCount" class="muted">0 words</span>
         </div>
         <textarea id="idea" style="margin-top:6px;" placeholder="Without an AI key, paste your complete narration (at least 40 words). With a Gemini or Groq key, you can enter a short idea."></textarea>
-        <div class="muted">No AI key? Paste a complete English script. Short ideas need a Gemini or Groq key. Review all numbers and claims before publishing.</div>
+        <div class="muted" id="scriptHelp">No AI key? Paste a complete English script. Short ideas need a Gemini or Groq key. Review all numbers and claims before publishing.</div>
       </div>
 
       <div>
@@ -406,7 +406,7 @@
         <input type="hidden" id="bgChoice" value="none" />
       </div>
 
-      <div>
+      <div id="cloudMusicControls">
         <label>Background Music</label>
         <div style="display:flex;gap:8px;align-items:center;">
           <select id="musicChoice" style="flex:1;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:8px 10px;font:inherit;font-size:12px;">
@@ -616,6 +616,7 @@ let selectedScript = null;
 let selectedCredits = null;
 let currentFilter = 'all';
 let currentTab = 'beats';
+let cloudMode = false;
 let activeBeatIdx = -1;
 let lbContext = { beatIdx: 0, slot: 0 };
 const stageStartTimes = {};
@@ -951,7 +952,7 @@ function renderQueue() {
         <div class="job-actions">
           <button type="button" class="btn-good" onclick="inspectJob('${j.id}', ${j.status === 'done'})">${j.status === 'done' ? 'Inspect & Play' : (j.status === 'planned' ? 'Review Plan' : 'Inspect')}</button>
           ${j.status === 'planned' ? `<button type="button" class="btn-secondary" onclick="approvePlan('${j.id}')">Approve &amp; Render</button>` : ''}
-          ${j.status === 'failed' ? `<button type="button" class="btn-secondary" onclick="retryJob('${j.id}')">Retry</button>` : ''}
+          ${j.status === 'failed' && !cloudMode ? `<button type="button" class="btn-secondary" onclick="retryJob('${j.id}')">Retry</button>` : ''}
           <button type="button" class="btn-danger" onclick="deleteJob('${j.id}')">Delete</button>
         </div>
       </div>
@@ -984,7 +985,7 @@ async function inspectJob(id, autoPlay = false) {
       <a href="/api/jobs/${id}/cover"><button type="button" class="btn-secondary">Cover PNG</button></a>
       <a href="/api/jobs/${id}/metadata"><button type="button" class="btn-secondary">Download metadata.txt</button></a>
       <button type="button" class="btn-secondary" onclick="copyHashtags()">Copy Title &amp; Tags</button>
-      <button type="button" class="btn-secondary" onclick="rerenderJob('${id}')">Re-Render MP4 Only</button>
+      ${cloudMode ? '' : `<button type="button" class="btn-secondary" onclick="rerenderJob('${id}')">Re-Render MP4 Only</button>`}
     `;
     if (prevId !== id || !p.src.includes(`/api/jobs/${id}/video`)) {
       p.src = `/api/jobs/${id}/video?t=${Date.now()}`;
@@ -1112,7 +1113,7 @@ function renderInspector() {
           </div>
           ${d.detail ? `<div style="font-size:12px;line-height:1.4;">${escapeHtml(d.detail)}</div>` : ''}
           ${imgs.length ? `<div class="thumb-strip">${imgs.map((src, sIdx) => `<img src="/api/jobs/${selectedJobId}/assets/${encodeURIComponent(src)}?v=${Date.now()}" loading="lazy" alt="Scene media" onclick="event.stopPropagation(); openLightbox(${idx}, ${sIdx}, '${escapeHtml(src)}', '${escapeHtml(d.imageQuery || b.header || '')}')" />`).join('')}</div>` : ''}
-          <div style="display:flex;gap:6px;margin-top:8px;align-items:center;" onclick="event.stopPropagation()">
+          <div ${cloudMode ? 'hidden' : ''} style="${cloudMode ? 'display:none;' : 'display:flex;'}gap:6px;margin-top:8px;align-items:center;" onclick="event.stopPropagation()">
             <select onchange="updateBeatFx(${idx}, 'sticker', this.value)" style="flex:1;background:var(--panel-2);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:4px 6px;font-size:11px;">
               <option value="" ${!b.sticker ? 'selected' : ''}>Sticker: None</option>
               <option value="money" ${b.sticker==='money' ? 'selected' : ''}>Sticker: ₹+ Money</option>
@@ -1307,8 +1308,9 @@ async function rerenderJob(id) {
 
 async function retryJob(id) { await fetch(`/api/jobs/${id}/retry`, { method: 'POST' }); refreshAll(); }
 async function deleteJob(id) {
+  const res = await fetch(`/api/jobs/${id}`, { method: 'DELETE' });
+  if (!res.ok) { const data = await res.json(); return toast(data.detail || 'Could not delete this job.', true); }
   if (selectedJobId === id) { selectedJobId = null; selectedSync = null; selectedScript = null; }
-  await fetch(`/api/jobs/${id}`, { method: 'DELETE' });
   refreshAll();
 }
 
@@ -1371,8 +1373,28 @@ async function cleanupDisk() {
 }
 
 function refreshAll() { refreshJobs(); loadSettingsAndDisk(); loadBackgroundGallery(); loadMusicLibrary(); setCaptionStyle(document.getElementById('captionStyle').value); updateVisualStyle(); }
-refreshAll();
-setInterval(refreshJobs, 2000);
+async function initializeStudio() {
+  try {
+    const response = await fetch('/api/capabilities');
+    if (response.ok) cloudMode = (await response.json()).render_backend === 'github';
+  } catch (_) { /* Existing local servers may not yet expose capabilities. */ }
+  if (cloudMode) {
+    document.getElementById('workspaceLabel').textContent = 'GitHub cloud rendering';
+    document.querySelectorAll('#modeSeg button').forEach(button => { button.disabled = true; });
+    document.getElementById('formatId').disabled = true;
+    document.getElementById('scriptHelp').textContent = 'Cloud mode requires a complete English narration of at least 40 words. Review claims and captions before publishing.';
+    document.getElementById('idea').placeholder = 'Paste a complete English narration of at least 40 words.';
+    document.querySelector('#visualStyle option[value="classic"]').disabled = true;
+    document.getElementById('cloudMusicControls').hidden = true;
+    document.getElementById('planOnly').disabled = true;
+    document.getElementById('planOnly').parentElement.title = 'Plan-only editing is not available in cloud mode.';
+    document.getElementById('settingsBtn').disabled = true;
+    document.getElementById('settingsBtn').title = 'Settings are not yet available in cloud mode.';
+  }
+  refreshAll();
+  setInterval(refreshJobs, cloudMode ? 10000 : 2000);
+}
+initializeStudio();
 </script>
 </body>
 </html>

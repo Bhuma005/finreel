@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import httpx
 from src.app.db import JobDatabase
 from src.app.github_worker import GitHubWorker
 from src.app.server import create_app
@@ -60,3 +61,27 @@ def test_cloud_server_rejects_unsupported_modes_before_queueing(tmp_path, monkey
     response = client.post("/api/jobs", data=data)
     assert response.status_code == 200
     assert len(app.state.db.list_jobs()) == 1
+    job_id = response.json()["job"]["id"]
+    assert client.get("/api/capabilities").json() == {"render_backend": "github"}
+    assert client.post(f"/api/jobs/{job_id}/rerender").status_code == 400
+    assert client.put(f"/api/jobs/{job_id}/script", json={"scenes": []}).status_code == 400
+    assert client.post(f"/api/jobs/{job_id}/beats/0/fx", json={"sfx": "pop"}).status_code == 400
+    assert client.delete(f"/api/jobs/{job_id}").status_code == 400
+
+
+def test_uncertain_dispatch_is_not_sent_twice(tmp_path):
+    db = JobDatabase(tmp_path / "jobs.db")
+    job = db.create_job("A financial story about saving. " * 10, "", outputs_root=tmp_path / "jobs", visual_style="animated")
+    class TimedOutCloud:
+        calls = 0
+        def dispatch(self, *args):
+            self.calls += 1
+            raise httpx.ConnectTimeout("simulated timeout")
+        def find_run(self, request):
+            return None
+    cloud = TimedOutCloud()
+    worker = GitHubWorker(db, cloud)
+    worker.process_one_job()
+    assert db.get_job(job["id"])["status"] == "render"
+    worker.process_one_job()
+    assert cloud.calls == 1

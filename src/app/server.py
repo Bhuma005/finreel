@@ -66,6 +66,10 @@ def create_app(
     app.state.db = db
     app.state.worker = worker
 
+    def require_local_backend() -> None:
+        if backend == "github":
+            raise HTTPException(status_code=400, detail="This edit is not yet supported by GitHub cloud renders. Create a new complete-script job instead.")
+
     @app.middleware("http")
     async def _require_token_if_configured(request: Request, call_next):
         # Basic authentication lets native <video> and <audio> requests use the
@@ -97,6 +101,10 @@ def create_app(
     @app.get("/", response_class=HTMLResponse)
     def index() -> HTMLResponse:
         return HTMLResponse(STATIC_INDEX.read_text(encoding="utf-8"))
+
+    @app.get("/api/capabilities")
+    def get_capabilities() -> dict[str, str]:
+        return {"render_backend": backend}
 
     @app.get("/api/jobs")
     def list_jobs() -> dict[str, Any]:
@@ -243,6 +251,7 @@ def create_app(
 
     @app.post("/api/jobs/{job_id}/rerender")
     def rerender_job(job_id: str) -> dict[str, Any]:
+        require_local_backend()
         job = db.get_job(job_id)
         if not job:
             raise HTTPException(status_code=404, detail="Job not found.")
@@ -260,6 +269,10 @@ def create_app(
 
     @app.delete("/api/jobs/{job_id}")
     def delete_job(job_id: str) -> dict[str, Any]:
+        if backend == "github":
+            job = db.get_job(job_id)
+            if job and job.get("status") in ("queued", "script", "voice", "cutout", "render"):
+                raise HTTPException(status_code=400, detail="Wait for the GitHub render to finish before deleting this job; cancellation is not yet supported.")
         ok = db.delete_job(job_id)
         if not ok:
             raise HTTPException(status_code=404, detail="Job not found.")
@@ -334,6 +347,7 @@ def create_app(
 
     @app.put("/api/jobs/{job_id}/script")
     def update_job_script(job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        require_local_backend()
         import json as _json
 
         job = db.get_job(job_id)
@@ -368,6 +382,7 @@ def create_app(
 
     @app.post("/api/jobs/{job_id}/approve")
     def approve_job_plan(job_id: str) -> dict[str, Any]:
+        require_local_backend()
         job = db.get_job(job_id)
         if not job:
             raise HTTPException(status_code=404, detail="Job not found.")
@@ -426,6 +441,7 @@ def create_app(
 
     @app.post("/api/jobs/{job_id}/beats/{beat_idx}/swap-image")
     def swap_beat_image(job_id: str, beat_idx: int, payload: dict[str, Any]) -> dict[str, Any]:
+        require_local_backend()
         import ipaddress as _ipaddr
         import json as _json
         import socket as _socket
@@ -626,6 +642,7 @@ def create_app(
 
     @app.post("/api/jobs/{job_id}/beats/{beat_idx}/fx")
     def update_beat_fx(job_id: str, beat_idx: int, payload: dict[str, Any]) -> dict[str, Any]:
+        require_local_backend()
         import json as _json
 
         job = db.get_job(job_id)
@@ -676,6 +693,7 @@ def create_app(
 
     @app.post("/api/settings")
     def update_settings(payload: SettingsUpdate) -> dict[str, str]:
+        require_local_backend()
         for field_name, dir_val in (("voice_ref_dir", payload.voice_ref_dir), ("music_dir", payload.music_dir)):
             clean_dir = dir_val.strip()
             if not clean_dir or ".." in Path(clean_dir).parts:
@@ -704,6 +722,7 @@ def create_app(
 
     @app.post("/api/settings/default-photo")
     async def upload_default_photo(photo: UploadFile = File(...)) -> dict[str, Any]:
+        require_local_backend()
         ext = Path(photo.filename or "portrait.jpg").suffix.lower() or ".jpg"
         if ext not in (".jpg", ".jpeg", ".png", ".webp"):
             ext = ".jpg"
@@ -763,7 +782,7 @@ def main() -> None:
     host = (os.environ.get("FINREEL_HOST") or "127.0.0.1").strip()
     if host not in ("127.0.0.1", "localhost", "::1") and not (os.environ.get("FINREEL_ACCESS_TOKEN") or "").strip() and not os.environ.get("FINREEL_BASIC_PASSWORD"):
         raise RuntimeError("FINREEL_ACCESS_TOKEN or FINREEL_BASIC_PASSWORD must be set when binding FinReel outside localhost.")
-    port = int(os.environ.get("FINREEL_APP_PORT", "8000"))
+    port = int(os.environ.get("FINREEL_APP_PORT") or os.environ.get("PORT") or "8000")
     app = create_app()
     uvicorn.run(app, host=host, port=port)
 

@@ -7,6 +7,8 @@ import time
 import uuid
 from pathlib import Path
 
+import httpx
+
 from src.app.db import JobDatabase
 from src.app.github_cloud import GitHubCloud
 
@@ -75,6 +77,10 @@ class GitHubWorker:
             if not all(path.is_file() for path in required):
                 raise RuntimeError("The downloaded render is missing required files.")
             self.db.update_job(job_id, status="done", last_completed_stage="render", error="", video_path=str(required[0]), metadata_path=str(required[1]))
+        except (httpx.TimeoutException, httpx.NetworkError):
+            # A timed-out dispatch may still have succeeded. Keep its recorded
+            # request ID and look for the run next time instead of resending.
+            self.db.update_job(job_id, status="render", error="")
         except Exception as exc:
             # Do not expose provider response bodies or tokens through the UI.
             message = str(exc) if isinstance(exc, (ValueError, RuntimeError)) else "Cloud job failed. Check GitHub Actions and server logs."
