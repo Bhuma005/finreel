@@ -45,3 +45,20 @@ def test_invalid_speed_is_rejected(tmp_path, monkeypatch):
     monkeypatch.setenv("FINREEL_VOICE_SPEED", "2")
     with pytest.raises(ValueError, match="Voice speed"):
         cloud_render.main()
+
+
+def test_short_idea_can_produce_plan_with_configured_provider(tmp_path, monkeypatch):
+    from src.script.local_script import build_local_storyboard
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("FINREEL_SCRIPT", "Why save for emergencies?")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("FINREEL_PLAN_ONLY", "true")
+    def fake_provider(stage, job, settings):
+        assert stage == "script"
+        plan = build_local_storyboard("Saving for unexpected costs helps families plan. " * 8)
+        (Path(job["job_dir"]) / "script.json").write_text(plan.model_dump_json(), encoding="utf-8")
+    monkeypatch.setattr(cloud_render, "default_stage_runner", fake_provider)
+    cloud_render.main()
+    result = json.loads(Path("outputs/cloud-sample/result.json").read_text(encoding="utf-8"))
+    assert result["status"] == "planned"
+    assert not Path("outputs/cloud-sample/video.mp4").exists()

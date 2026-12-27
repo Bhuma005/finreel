@@ -16,7 +16,7 @@ import httpx
 
 class GitHubCloud:
     WORKFLOW = "cloud-render.yml"
-    ALLOWED_FILES = {"video.mp4", "metadata.txt", "script.json", "sync.json", "result.json", "timings.json", "voice_mix.wav"}
+    ALLOWED_FILES = {"video.mp4", "metadata.txt", "script.json", "sync.json", "result.json", "timings.json", "voice_mix.wav", "cutout_meta.json"}
     MAX_UNCOMPRESSED = 200 * 1024 * 1024
     MAX_ARCHIVE = 64 * 1024 * 1024
 
@@ -30,16 +30,16 @@ class GitHubCloud:
         self.headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
         self.base = f"https://api.github.com/repos/{repo}/actions"
 
-    def dispatch(self, request_id: str, script: str, creator_take: str = "", sources: str = "", voice_speed: float = 1.0) -> None:
+    def dispatch(self, request_id: str, script: str, creator_take: str = "", sources: str = "", voice_speed: float = 1.0, plan_only: bool = False) -> None:
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", request_id):
             raise ValueError("Invalid request ID.")
-        if len(script.split()) < 40:
-            raise ValueError("A complete script of at least 40 words is required.")
+        if not script.strip():
+            raise ValueError("A title or complete script is required.")
         if not 0.85 <= voice_speed <= 1.3:
             raise ValueError("Voice speed must be between 0.85 and 1.3.")
         response = self.client.post(f"{self.base}/workflows/{self.WORKFLOW}/dispatches", headers=self.headers, json={
             "ref": self.ref,
-            "inputs": {"request_id": request_id, "script": script, "creator_take": creator_take, "sources": sources, "voice_speed": str(voice_speed)},
+            "inputs": {"request_id": request_id, "script": script, "creator_take": creator_take, "sources": sources, "voice_speed": str(voice_speed), "plan_only": "true" if plan_only else "false"},
         })
         response.raise_for_status()
 

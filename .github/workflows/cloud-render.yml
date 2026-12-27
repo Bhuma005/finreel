@@ -25,6 +25,11 @@ on:
         required: false
         default: '1.0'
         type: string
+      plan_only:
+        description: 'Generate a storyboard without rendering (requires a configured script provider for short ideas).'
+        required: false
+        default: false
+        type: boolean
   push:
     branches: ['codex/cloud-explainer-render']
 
@@ -61,6 +66,9 @@ jobs:
           FINREEL_CREATOR_TAKE: ${{ inputs.creator_take }}
           FINREEL_SOURCES: ${{ inputs.sources }}
           FINREEL_VOICE_SPEED: ${{ inputs.voice_speed || '1.0' }}
+          FINREEL_PLAN_ONLY: ${{ inputs.plan_only && 'true' || 'false' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OMP_NUM_THREADS: '4'
           MKL_NUM_THREADS: '4'
         run: uv run python -m scripts.cloud_render

@@ -1,0 +1,24 @@
+# Experimental web front end. Rendering runs on GitHub Actions; Postgres is required.
+services:
+  - type: web
+    name: finreel-cloud-studio
+    runtime: docker
+    plan: free
+    branch: codex/github-studio
+    dockerfilePath: ./Dockerfile.cloud-ui
+    autoDeploy: false
+    envVars:
+      - key: FINREEL_HOST
+        value: 0.0.0.0
+      - key: FINREEL_RENDER_BACKEND
+        value: github
+      - key: FINREEL_GITHUB_REPO
+        value: Bhuma005/finreel
+      - key: FINREEL_GITHUB_REF
+        value: codex/github-studio
+      - key: FINREEL_GITHUB_TOKEN
+        sync: false
+      - key: FINREEL_DATABASE_URL
+        sync: false
+      - key: FINREEL_BASIC_PASSWORD
+        sync: false

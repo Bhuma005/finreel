@@ -7,3 +7,4 @@ pillow==12.3.0
 python-multipart==0.0.32
 soundfile==0.14.0
 pydantic==2.14.4
+psycopg[binary]>=3.2,<4

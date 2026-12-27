@@ -39,15 +39,23 @@ def create_app(
     stage_runner: StageRunner | None = None,
     start_worker: bool = True,
 ) -> FastAPI:
-    db = JobDatabase(db_path=db_path)
     backend = os.environ.get("FINREEL_RENDER_BACKEND", "local").strip().lower()
     if backend not in ("local", "github"):
         raise ValueError("FINREEL_RENDER_BACKEND must be local or github.")
+    database_url = os.environ.get("FINREEL_DATABASE_URL", "").strip()
+    cloud_scripting = os.environ.get("FINREEL_CLOUD_SCRIPTING_ENABLED", "").lower() in ("1", "true", "yes")
+    if database_url:
+        if backend != "github":
+            raise ValueError("Postgres storage is currently supported only for GitHub rendering.")
+        from src.app.postgres_db import PostgresJobDatabase
+        db = PostgresJobDatabase(database_url)
+    else:
+        db = JobDatabase(db_path=db_path)
     if backend == "github":
         from src.app.github_cloud import GitHubCloud
         from src.app.github_worker import GitHubWorker
         cloud = GitHubCloud(os.environ.get("FINREEL_GITHUB_REPO", ""), os.environ.get("FINREEL_GITHUB_TOKEN", ""), os.environ.get("FINREEL_GITHUB_REF", "main"))
-        worker = GitHubWorker(db=db, cloud=cloud)
+        worker = GitHubWorker(db=db, cloud=cloud, allow_ideas=cloud_scripting)
     else:
         worker = JobWorker(db=db, stage_runner=stage_runner)
     outputs_jobs_dir = Path(outputs_root)
@@ -69,6 +77,10 @@ def create_app(
     def require_local_backend() -> None:
         if backend == "github":
             raise HTTPException(status_code=400, detail="This edit is not yet supported by GitHub cloud renders. Create a new complete-script job instead.")
+
+    def restore_job_files(job: dict[str, Any], names: list[str]) -> None:
+        if hasattr(db, "restore_files"):
+            db.restore_files(job["id"], Path(job["job_dir"]), names)
 
     @app.middleware("http")
     async def _require_token_if_configured(request: Request, call_next):
@@ -103,8 +115,8 @@ def create_app(
         return HTMLResponse(STATIC_INDEX.read_text(encoding="utf-8"))
 
     @app.get("/api/capabilities")
-    def get_capabilities() -> dict[str, str]:
-        return {"render_backend": backend}
+    def get_capabilities() -> dict[str, Any]:
+        return {"render_backend": backend, "script_generation": backend == "github" and cloud_scripting}
 
     @app.get("/api/jobs")
     def list_jobs() -> dict[str, Any]:
@@ -155,10 +167,12 @@ def create_app(
             )
 
         if backend == "github":
-            if visual_style != "animated" or plan_only:
-                raise HTTPException(status_code=400, detail="GitHub cloud rendering currently supports 2D animation with a complete script only; classic and plan-only modes are unavailable.")
-            if len(idea.split()) < 40:
-                raise HTTPException(status_code=400, detail="GitHub cloud rendering currently requires a complete script of at least 40 words.")
+            if sum(len(value.encode("utf-8")) for value in (idea, creator_take, sources)) > 50000:
+                raise HTTPException(status_code=400, detail="The script, take and sources together must be under 50 KB for GitHub Actions.")
+            if visual_style != "animated":
+                raise HTTPException(status_code=400, detail="GitHub cloud rendering currently supports 2D animation with a complete script only; classic mode is unavailable.")
+            if len(idea.split()) < 40 and not cloud_scripting:
+                raise HTTPException(status_code=400, detail="A short idea needs a configured cloud script provider; otherwise enter at least 40 words.")
             if music_choice != "none" or photo is not None or bg_photo is not None:
                 raise HTTPException(status_code=400, detail="GitHub cloud rendering currently supports voice and automatic sound effects only; music and uploaded images are unavailable.")
 
@@ -281,6 +295,8 @@ def create_app(
     @app.get("/api/jobs/{job_id}/video")
     def download_video(job_id: str, request: Request, download: bool = False):
         job = db.get_job(job_id)
+        if job:
+            restore_job_files(job, ["video.mp4"])
         if not job or not job.get("video_path") or not Path(job["video_path"]).is_file():
             raise HTTPException(status_code=404, detail="Rendered video not found.")
         vid_path = Path(job["video_path"])
@@ -325,6 +341,8 @@ def create_app(
     @app.get("/api/jobs/{job_id}/metadata")
     def download_metadata(job_id: str) -> FileResponse:
         job = db.get_job(job_id)
+        if job:
+            restore_job_files(job, ["metadata.txt"])
         if not job or not job.get("metadata_path") or not Path(job["metadata_path"]).is_file():
             raise HTTPException(status_code=404, detail="Metadata not found.")
         return FileResponse(
@@ -340,6 +358,7 @@ def create_app(
         job = db.get_job(job_id)
         if not job:
             raise HTTPException(status_code=404, detail="Job not found.")
+        restore_job_files(job, ["script.json"])
         sp = Path(job["job_dir"]) / "script.json"
         if not sp.is_file():
             raise HTTPException(status_code=404, detail="Script not generated yet.")
@@ -347,12 +366,14 @@ def create_app(
 
     @app.put("/api/jobs/{job_id}/script")
     def update_job_script(job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-        require_local_backend()
         import json as _json
 
         job = db.get_job(job_id)
         if not job:
             raise HTTPException(status_code=404, detail="Job not found.")
+        if backend == "github" and job.get("status") != "planned":
+            raise HTTPException(status_code=400, detail="Only planned cloud scripts can be edited.")
+        restore_job_files(job, ["script.json"])
         sp = Path(job["job_dir"]) / "script.json"
         if not sp.is_file():
             raise HTTPException(status_code=404, detail="Script not generated yet.")
@@ -377,21 +398,36 @@ def create_app(
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Script validation failed: {exc}")
 
+        if backend == "github":
+            narration = " ".join(sc.english_text for sc in validated_sb.scenes)
+            if len(narration.split()) < 40:
+                raise HTTPException(status_code=400, detail="The complete narration must contain at least 40 words.")
+            db.update_job(job_id, idea=narration)
+
         sp.write_text(_json.dumps(sb, indent=2, ensure_ascii=False), encoding="utf-8")
+        if hasattr(db, "store_files"):
+            db.store_files(job_id, sp.parent, ["script.json"])
         return sb
 
     @app.post("/api/jobs/{job_id}/approve")
     def approve_job_plan(job_id: str) -> dict[str, Any]:
-        require_local_backend()
         job = db.get_job(job_id)
         if not job:
             raise HTTPException(status_code=404, detail="Job not found.")
+        if backend == "github" and job.get("status") != "planned":
+            raise HTTPException(status_code=400, detail="Only planned cloud scripts can be approved.")
+        if backend == "github":
+            if hasattr(db, "delete_stored_file"):
+                db.delete_stored_file(job_id, "cloud-request.json")
+            (Path(job["job_dir"]) / "cloud-request.json").unlink(missing_ok=True)
         updated = db.update_job(job_id, plan_only=0, status="queued", error="")
         return {"job": updated}
 
     @app.get("/api/jobs/{job_id}/audio")
     def get_job_audio(job_id: str) -> FileResponse:
         job = db.get_job(job_id)
+        if job:
+            restore_job_files(job, ["voice_mix.wav"])
         if not job:
             raise HTTPException(status_code=404, detail="Job not found.")
         jdir = Path(job["job_dir"])
@@ -512,6 +548,7 @@ def create_app(
         job = db.get_job(job_id)
         if not job:
             raise HTTPException(status_code=404, detail="Job not found.")
+        restore_job_files(job, ["sync.json"])
         sp = Path(job["job_dir"]) / "sync.json"
         if not sp.is_file():
             raise HTTPException(status_code=404, detail="Sync timeline not generated yet.")
@@ -524,6 +561,7 @@ def create_app(
         job = db.get_job(job_id)
         if not job:
             raise HTTPException(status_code=404, detail="Job not found.")
+        restore_job_files(job, ["cutout_meta.json"])
         cp = Path(job["job_dir"]) / "cutout_meta.json"
         if not cp.is_file():
             return {"online_credits": [], "bg_attribution": None}
@@ -551,6 +589,8 @@ def create_app(
         import subprocess as _sub
 
         job = db.get_job(job_id)
+        if job:
+            restore_job_files(job, ["video.mp4"])
         if not job or not job.get("video_path") or not Path(job["video_path"]).is_file():
             raise HTTPException(status_code=404, detail="Completed video not found.")
         vid_p = Path(job["video_path"])
@@ -750,6 +790,7 @@ def create_app(
 
     @app.post("/api/disk/cleanup")
     def disk_cleanup() -> dict[str, Any]:
+        require_local_backend()
         active = {
             j["id"]
             for j in db.list_jobs()
@@ -780,7 +821,13 @@ def _load_dotenv(env_path: Path | str = ".env") -> None:
 def main() -> None:
     _load_dotenv()
     host = (os.environ.get("FINREEL_HOST") or "127.0.0.1").strip()
-    if host not in ("127.0.0.1", "localhost", "::1") and not (os.environ.get("FINREEL_ACCESS_TOKEN") or "").strip() and not os.environ.get("FINREEL_BASIC_PASSWORD"):
+    is_remote = host not in ("127.0.0.1", "localhost", "::1")
+    if is_remote and os.environ.get("FINREEL_RENDER_BACKEND", "local").strip().lower() == "github":
+        if len(os.environ.get("FINREEL_BASIC_PASSWORD", "")) < 16:
+            raise RuntimeError("A FINREEL_BASIC_PASSWORD of at least 16 characters is required for a remotely bound cloud Studio.")
+        if not os.environ.get("FINREEL_DATABASE_URL", "").strip():
+            raise RuntimeError("FINREEL_DATABASE_URL is required for a remotely bound cloud Studio.")
+    if is_remote and not (os.environ.get("FINREEL_ACCESS_TOKEN") or "").strip() and not os.environ.get("FINREEL_BASIC_PASSWORD"):
         raise RuntimeError("FINREEL_ACCESS_TOKEN or FINREEL_BASIC_PASSWORD must be set when binding FinReel outside localhost.")
     port = int(os.environ.get("FINREEL_APP_PORT") or os.environ.get("PORT") or "8000")
     app = create_app()

@@ -15,8 +15,10 @@ def main() -> None:
     script = os.environ.get("FINREEL_SCRIPT", "").strip()
     if not script:
         script = Path("scripts/sample_emergency_fund.txt").read_text(encoding="utf-8").strip()
-    if len(script.split()) < 40:
-        raise ValueError("Provide a complete narration of at least 40 words.")
+    is_complete_script = len(script.split()) >= 40
+    if not is_complete_script and not (os.environ.get("GEMINI_API_KEY", "").strip() or os.environ.get("GROQ_API_KEY", "").strip()):
+        raise ValueError("A short idea requires a configured Gemini or Groq key; otherwise provide a complete narration of at least 40 words.")
+    plan_only = os.environ.get("FINREEL_PLAN_ONLY", "").lower() in ("1", "true", "yes")
     out = Path("outputs/cloud-sample").resolve()
     out.mkdir(parents=True, exist_ok=True)
     Path("video/public").mkdir(parents=True, exist_ok=True)
@@ -45,13 +47,21 @@ def main() -> None:
             print(f"Starting {stage}", flush=True)
             stage_start = time.monotonic()
             if stage == "script":
-                sources = [s.strip() for s in job["sources"].split(",") if s.strip()]
-                storyboard = build_local_storyboard(script, creator_take=creator_take, sources=sources)
-                (out / "script.json").write_text(storyboard.model_dump_json(indent=2), encoding="utf-8")
+                if is_complete_script:
+                    sources = [s.strip() for s in job["sources"].split(",") if s.strip()]
+                    storyboard = build_local_storyboard(script, creator_take=creator_take, sources=sources)
+                    (out / "script.json").write_text(storyboard.model_dump_json(indent=2), encoding="utf-8")
+                else:
+                    default_stage_runner("script", job, {})
             else:
                 default_stage_runner(stage, job, {})
             durations[stage] = round(time.monotonic() - stage_start, 2)
             print(f"Finished {stage}: {durations[stage]} seconds", flush=True)
+            if stage == "script" and plan_only:
+                durations["pipeline_total"] = round(time.monotonic() - start, 2)
+                (out / "timings.json").write_text(json.dumps(durations, indent=2), encoding="utf-8")
+                (out / "result.json").write_text(json.dumps({"request_id": request_id, "status": "planned", "stage": "script", "timings": durations}), encoding="utf-8")
+                return
     except Exception:
         (out / "result.json").write_text(json.dumps({"request_id": request_id, "status": "failed", "stage": stage}), encoding="utf-8")
         raise
