@@ -27,6 +27,20 @@ def test_visual_sentence_id_groups_only_split_suffixes():
     assert _visual_sentence_id('s3_1') == 's3_1'
 
 
+def test_basic_auth_protects_pages_and_media_and_requires_request_header(tmp_path, monkeypatch):
+    monkeypatch.setenv("FINREEL_BASIC_PASSWORD", "example-private-pass")
+    monkeypatch.delenv("FINREEL_ACCESS_TOKEN", raising=False)
+    app = create_app(db_path=tmp_path / "jobs.db", outputs_root=tmp_path / "jobs", start_worker=False)
+    client = TestClient(app)
+    assert client.get("/").status_code == 401
+    assert client.get("/api/jobs/missing/video").status_code == 401
+    assert client.get("/", auth=("finreel", "wrong")).status_code == 401
+    assert client.get("/", auth=("finreel", "example-private-pass")).status_code == 200
+    assert client.get("/api/jobs", auth=("finreel", "example-private-pass")).status_code == 200
+    assert client.delete("/api/jobs/missing", auth=("finreel", "example-private-pass")).status_code == 403
+    assert client.delete("/api/jobs/missing", auth=("finreel", "example-private-pass"), headers={"X-FinReel-Request": "studio"}).status_code == 404
+
+
 def test_swipe_sound_available_without_downloads(tmp_path: Path):
     from src.voice.sfx import render_sfx_track
 

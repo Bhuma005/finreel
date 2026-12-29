@@ -1,0 +1,16 @@
+.git
+.venv
+.env
+.env.*
+outputs
+caches
+models
+photos
+voice
+music
+node_modules
+video/node_modules
+video/public
+.agents
+__pycache__
+*.pyc

@@ -1,0 +1,10 @@
+# Minimal dependencies for the experimental GitHub-backed Studio web process.
+fastapi==0.162.5
+uvicorn==0.54.0
+httpx==0.29.0
+numpy==1.26.4
+pillow==12.3.0
+python-multipart==0.0.32
+soundfile==0.14.0
+pydantic==2.14.4
+psycopg[binary]>=3.2,<4

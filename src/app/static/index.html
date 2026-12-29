@@ -286,7 +286,7 @@
       <div class="brand-logo">FR</div>
       <div>
         <h1>FinReel Studio</h1>
-        <span>Your local finance video workspace</span>
+        <span id="workspaceLabel">Your local finance video workspace</span>
       </div>
     </div>
     <div class="topbar-right">
@@ -294,8 +294,8 @@
       <div class="kpi-pill">Done: <strong id="kpiDone">0</strong></div>
       <div class="kpi-pill">Disk: <strong id="diskInfo">—</strong></div>
       <button type="button" class="btn-secondary" onclick="toggleTheme()" id="themeBtn">☀ Light</button>
-      <button type="button" class="btn-secondary" onclick="openSettings()">Settings</button>
-      <button type="button" class="btn-danger" onclick="cleanupDisk()">Delete Old Renders</button>
+      <button type="button" id="settingsBtn" class="btn-secondary" onclick="openSettings()">Settings</button>
+      <button type="button" id="cleanupBtn" class="btn-danger" onclick="cleanupDisk()">Delete Old Renders</button>
     </div>
   </header>
 
@@ -338,7 +338,7 @@
           <span id="wordCount" class="muted">0 words</span>
         </div>
         <textarea id="idea" style="margin-top:6px;" placeholder="Without an AI key, paste your complete narration (at least 40 words). With a Gemini or Groq key, you can enter a short idea."></textarea>
-        <div class="muted">No AI key? Paste a complete English script. Short ideas need a Gemini or Groq key. Review all numbers and claims before publishing.</div>
+        <div class="muted" id="scriptHelp">No AI key? Paste a complete English script. Short ideas need a Gemini or Groq key. Review all numbers and claims before publishing.</div>
       </div>
 
       <div>
@@ -406,7 +406,7 @@
         <input type="hidden" id="bgChoice" value="none" />
       </div>
 
-      <div>
+      <div id="cloudMusicControls">
         <label>Background Music</label>
         <div style="display:flex;gap:8px;align-items:center;">
           <select id="musicChoice" style="flex:1;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:8px 10px;font:inherit;font-size:12px;">
@@ -583,6 +583,7 @@
       <input type="text" id="channelName" placeholder="@FinReelTelugu" />
       <label for="disclaimerText" style="margin-top:12px;">Watermark Disclaimer Text (All Frames)</label>
       <input type="text" id="disclaimerText" placeholder="Educational only, not investment advice" />
+      <div id="localSettings">
       <label style="margin-top:12px;display:flex;align-items:center;gap:8px;cursor:pointer;">
         <input type="checkbox" id="allowAiImages" style="width:auto;" />
         <span>Allow AI-Generated Story Illustrations (Gemini, off by default)</span>
@@ -597,6 +598,7 @@
       <div style="display:flex;align-items:center;gap:10px;">
         <img id="defaultPhotoPreview" style="width:48px;height:48px;border-radius:50%;object-fit:cover;display:none;border:2px solid var(--accent);" alt="Default portrait" />
         <input type="file" id="defaultPhotoInput" accept="image/*" onchange="uploadDefaultPhoto(this.files[0])" />
+      </div>
       </div>
       <div style="margin-top:16px;">
         <button type="button" class="btn-primary" onclick="saveSettings()">Save Settings</button>
@@ -616,6 +618,7 @@ let selectedScript = null;
 let selectedCredits = null;
 let currentFilter = 'all';
 let currentTab = 'beats';
+let cloudMode = false;
 let activeBeatIdx = -1;
 let lbContext = { beatIdx: 0, slot: 0 };
 const stageStartTimes = {};
@@ -628,6 +631,7 @@ const stageStartTimes = {};
     if (!url.startsWith('/api/')) return origFetch(input, init);
     const tok = localStorage.getItem('finreel_access_token') || '';
     const hdrs = new Headers(init.headers || {});
+    if (init.method && !['GET', 'HEAD', 'OPTIONS'].includes(init.method.toUpperCase())) hdrs.set('X-FinReel-Request', 'studio');
     if (tok && !hdrs.has('Authorization')) hdrs.set('Authorization', `Bearer ${tok}`);
     let res = await origFetch(input, { ...init, headers: hdrs });
     if (res.status === 401) {
@@ -782,7 +786,8 @@ async function loadBackgroundGallery() {
   const data = await res.json();
   const strip = document.getElementById('bgThumbStrip');
   const bgs = data.backgrounds || [];
-  strip.innerHTML = bgs.map(b => `<img src="${escapeHtml(b.url)}" data-name="${escapeHtml(b.name)}" title="${escapeHtml(b.name)}" style="width:100%;height:48px;object-fit:cover;border-radius:7px;border:2px solid var(--border);cursor:pointer;" onclick="selectBg('${escapeHtml(b.name)}')" />`).join('');
+  strip.innerHTML = bgs.map(b => `<img src="${escapeHtml(b.url)}" data-name="${escapeHtml(b.name)}" title="${escapeHtml(b.name)}" style="width:100%;height:48px;object-fit:cover;border-radius:7px;border:2px solid var(--border);cursor:pointer;" />`).join('');
+  strip.querySelectorAll('img').forEach(img => img.addEventListener('click', () => selectBg(img.dataset.name)));
 }
 
 async function loadMusicLibrary() {
@@ -950,7 +955,7 @@ function renderQueue() {
         <div class="job-actions">
           <button type="button" class="btn-good" onclick="inspectJob('${j.id}', ${j.status === 'done'})">${j.status === 'done' ? 'Inspect & Play' : (j.status === 'planned' ? 'Review Plan' : 'Inspect')}</button>
           ${j.status === 'planned' ? `<button type="button" class="btn-secondary" onclick="approvePlan('${j.id}')">Approve &amp; Render</button>` : ''}
-          ${j.status === 'failed' ? `<button type="button" class="btn-secondary" onclick="retryJob('${j.id}')">Retry</button>` : ''}
+          ${j.status === 'failed' && !cloudMode ? `<button type="button" class="btn-secondary" onclick="retryJob('${j.id}')">Retry</button>` : ''}
           <button type="button" class="btn-danger" onclick="deleteJob('${j.id}')">Delete</button>
         </div>
       </div>
@@ -983,7 +988,7 @@ async function inspectJob(id, autoPlay = false) {
       <a href="/api/jobs/${id}/cover"><button type="button" class="btn-secondary">Cover PNG</button></a>
       <a href="/api/jobs/${id}/metadata"><button type="button" class="btn-secondary">Download metadata.txt</button></a>
       <button type="button" class="btn-secondary" onclick="copyHashtags()">Copy Title &amp; Tags</button>
-      <button type="button" class="btn-secondary" onclick="rerenderJob('${id}')">Re-Render MP4 Only</button>
+      ${cloudMode ? '' : `<button type="button" class="btn-secondary" onclick="rerenderJob('${id}')">Re-Render MP4 Only</button>`}
     `;
     if (prevId !== id || !p.src.includes(`/api/jobs/${id}/video`)) {
       p.src = `/api/jobs/${id}/video?t=${Date.now()}`;
@@ -1102,7 +1107,7 @@ function renderInspector() {
       if (!imgs.length && b.sceneMode === 'photo') imgs.push('bg_photo.jpg');
       const tStart = (b.startFrame / 30).toFixed(1);
       const tEnd = (b.endFrame / 30).toFixed(1);
-      const sfxId = b.sfx || 'whoosh';
+      const sfxId = ['whoosh', 'swipe', 'pop', 'riser', 'tick', 'sting'].includes(b.sfx) ? b.sfx : 'whoosh';
       return `
         <div class="beat-card ${idx === activeBeatIdx ? 'active' : ''}" onclick="seekToBeat(${idx})">
           <div class="beat-head">
@@ -1110,8 +1115,8 @@ function renderInspector() {
             <span class="muted">${tStart}s – ${tEnd}s • ${escapeHtml(b.component)}</span>
           </div>
           ${d.detail ? `<div style="font-size:12px;line-height:1.4;">${escapeHtml(d.detail)}</div>` : ''}
-          ${imgs.length ? `<div class="thumb-strip">${imgs.map((src, sIdx) => `<img src="/api/jobs/${selectedJobId}/assets/${encodeURIComponent(src)}?v=${Date.now()}" loading="lazy" alt="Scene media" onclick="event.stopPropagation(); openLightbox(${idx}, ${sIdx}, '${escapeHtml(src)}', '${escapeHtml(d.imageQuery || b.header || '')}')" />`).join('')}</div>` : ''}
-          <div style="display:flex;gap:6px;margin-top:8px;align-items:center;" onclick="event.stopPropagation()">
+          ${imgs.length ? `<div class="thumb-strip">${imgs.map((src, sIdx) => `<img src="/api/jobs/${selectedJobId}/assets/${encodeURIComponent(src)}?v=${Date.now()}" loading="lazy" alt="Scene media" data-beat="${idx}" data-slot="${sIdx}" data-source="${escapeHtml(src)}" data-query="${escapeHtml(d.imageQuery || b.header || '')}" onclick="event.stopPropagation(); openLightboxFromElement(this)" />`).join('')}</div>` : ''}
+          <div ${cloudMode ? 'hidden' : ''} style="${cloudMode ? 'display:none;' : 'display:flex;'}gap:6px;margin-top:8px;align-items:center;" onclick="event.stopPropagation()">
             <select onchange="updateBeatFx(${idx}, 'sticker', this.value)" style="flex:1;background:var(--panel-2);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:4px 6px;font-size:11px;">
               <option value="" ${!b.sticker ? 'selected' : ''}>Sticker: None</option>
               <option value="money" ${b.sticker==='money' ? 'selected' : ''}>Sticker: ₹+ Money</option>
@@ -1145,12 +1150,10 @@ function renderInspector() {
       ${(selectedScript.scenes || []).map((s, sIdx) => isPlanned ? `
         <div class="beat-card" data-scene-id="${escapeHtml(s.id)}">
           <div class="beat-head"><span class="tag">${escapeHtml(s.beat)} • ${escapeHtml(s.component)}</span></div>
-          <label>Caption</label>
-          <input type="text" class="ed-cap" value="${escapeHtml(s.english_caption || '')}" />
+          ${cloudMode ? '' : `<label>Caption</label><input type="text" class="ed-cap" value="${escapeHtml(s.english_caption || '')}" />`}
           <label style="margin-top:6px;">English Narration</label>
           <textarea class="ed-en" style="min-height:54px;">${escapeHtml(s.english_text || '')}</textarea>
-          <label style="margin-top:6px;">Telugu Translation (captions only)</label>
-          <textarea class="ed-te" style="min-height:54px;">${escapeHtml(s.telugu_text || '')}</textarea>
+          ${cloudMode ? '' : `<label style="margin-top:6px;">Telugu Translation (captions only)</label><textarea class="ed-te" style="min-height:54px;">${escapeHtml(s.telugu_text || '')}</textarea>`}
         </div>
       ` : `
         <div class="beat-card">
@@ -1206,9 +1209,8 @@ async function saveScriptEdits(andApprove) {
   const cards = document.querySelectorAll('#inspectorBody .beat-card[data-scene-id]');
   const scenes = Array.from(cards).map(c => ({
     id: c.dataset.sceneId,
-    english_caption: c.querySelector('.ed-cap').value,
+    ...(cloudMode ? {} : {english_caption: c.querySelector('.ed-cap').value, telugu_text: c.querySelector('.ed-te').value}),
     english_text: c.querySelector('.ed-en').value,
-    telugu_text: c.querySelector('.ed-te').value,
   }));
   const res = await fetch(`/api/jobs/${selectedJobId}/script`, {
     method: 'PUT',
@@ -1235,6 +1237,9 @@ function openLightbox(beatIdx, slot, src, defaultQuery) {
   document.getElementById('lightboxModal').classList.add('open');
   if (defaultQuery) searchSwap();
 }
+function openLightboxFromElement(img) {
+  openLightbox(Number(img.dataset.beat), Number(img.dataset.slot), img.dataset.source, img.dataset.query);
+}
 function closeLightbox() { document.getElementById('lightboxModal').classList.remove('open'); }
 
 async function searchSwap() {
@@ -1246,7 +1251,8 @@ async function searchSwap() {
   const data = await res.json();
   const items = data.results || [];
   if (!items.length) { grid.innerHTML = '<div class="muted" style="grid-column:1/-1;">No photos found. Try another keyword.</div>'; return; }
-  grid.innerHTML = items.map(it => `<img src="${escapeHtml(it.thumbnail)}" title="${escapeHtml(it.title)} (${escapeHtml(it.license)})" onclick="applySwap('${escapeHtml(it.url)}')" />`).join('');
+  grid.innerHTML = items.map(it => `<img src="${escapeHtml(it.thumbnail)}" title="${escapeHtml(it.title)} (${escapeHtml(it.license)})" data-url="${escapeHtml(it.url)}" />`).join('');
+  grid.querySelectorAll('img').forEach(img => img.addEventListener('click', () => applySwap(img.dataset.url)));
 }
 
 async function applySwap(url) {
@@ -1306,8 +1312,9 @@ async function rerenderJob(id) {
 
 async function retryJob(id) { await fetch(`/api/jobs/${id}/retry`, { method: 'POST' }); refreshAll(); }
 async function deleteJob(id) {
+  const res = await fetch(`/api/jobs/${id}`, { method: 'DELETE' });
+  if (!res.ok) { const data = await res.json(); return toast(data.detail || 'Could not delete this job.', true); }
   if (selectedJobId === id) { selectedJobId = null; selectedSync = null; selectedScript = null; }
-  await fetch(`/api/jobs/${id}`, { method: 'DELETE' });
   refreshAll();
 }
 
@@ -1346,7 +1353,7 @@ async function uploadDefaultPhoto(file) {
 function openSettings() { document.getElementById('settingsModal').classList.add('open'); }
 function closeSettings() { document.getElementById('settingsModal').classList.remove('open'); }
 async function saveSettings() {
-  await fetch('/api/settings', {
+  const response = await fetch('/api/settings', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({
@@ -1354,10 +1361,11 @@ async function saveSettings() {
       music_dir: document.getElementById('musicDir').value,
       channel_name: document.getElementById('channelName').value,
       disclaimer_text: document.getElementById('disclaimerText').value,
-      allow_ai_images: document.getElementById('allowAiImages').checked ? 'true' : 'false',
-      gemini_api_key: document.getElementById('geminiKey').value
+      allow_ai_images: !cloudMode && document.getElementById('allowAiImages').checked ? 'true' : 'false',
+      gemini_api_key: cloudMode ? '' : document.getElementById('geminiKey').value
     })
   });
+  if (!response.ok) { const data = await response.json(); return toast(data.detail || 'Could not save settings.', true); }
   document.getElementById('geminiKey').value = '';
   closeSettings();
   toast('Settings saved.');
@@ -1370,8 +1378,28 @@ async function cleanupDisk() {
 }
 
 function refreshAll() { refreshJobs(); loadSettingsAndDisk(); loadBackgroundGallery(); loadMusicLibrary(); setCaptionStyle(document.getElementById('captionStyle').value); updateVisualStyle(); }
-refreshAll();
-setInterval(refreshJobs, 2000);
+async function initializeStudio() {
+  let cloudScripting = false;
+  try {
+    const response = await fetch('/api/capabilities');
+    if (response.ok) { const capabilities = await response.json(); cloudMode = capabilities.render_backend === 'github'; cloudScripting = Boolean(capabilities.script_generation); }
+  } catch (_) { /* Existing local servers may not yet expose capabilities. */ }
+  if (cloudMode) {
+    document.getElementById('workspaceLabel').textContent = 'GitHub cloud rendering';
+    document.querySelectorAll('#modeSeg button').forEach(button => { button.disabled = true; });
+    document.getElementById('formatId').disabled = true;
+    document.getElementById('scriptHelp').textContent = cloudScripting ? 'Enter a finance idea or a complete English narration. Review generated claims and captions before publishing.' : 'Cloud mode requires a complete English narration of at least 40 words. Review claims and captions before publishing.';
+    document.getElementById('idea').placeholder = cloudScripting ? 'Enter a finance topic or paste a complete narration.' : 'Paste a complete English narration of at least 40 words.';
+    document.querySelector('#visualStyle option[value="classic"]').disabled = true;
+    document.getElementById('cloudMusicControls').hidden = true;
+    document.getElementById('localSettings').hidden = true;
+    document.getElementById('cleanupBtn').disabled = true;
+    document.getElementById('cleanupBtn').title = 'Use each completed job’s Delete button in cloud mode.';
+  }
+  refreshAll();
+  setInterval(refreshJobs, cloudMode ? 10000 : 2000);
+}
+initializeStudio();
 </script>
 </body>
 </html>

@@ -187,6 +187,7 @@ class JobDatabase:
         if not fields:
             return self.get_job(job_id)
         allowed = {
+            "idea",
             "status",
             "last_completed_stage",
             "error",
