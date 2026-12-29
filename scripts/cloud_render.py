@@ -20,6 +20,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     private_db = None
     private_record = None
+    settings = {}
     if private_job_id:
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", private_job_id):
             raise ValueError("Invalid private job ID.")
@@ -32,6 +33,7 @@ def main() -> None:
         state = json.loads((out / "cloud-request.json").read_text(encoding="utf-8"))
         if state.get("request_id") != request_id:
             raise ValueError("Private request does not match the recorded job.")
+        settings = private_db.get_settings()
     script = str(private_record["idea"] if private_record else os.environ.get("FINREEL_SCRIPT", "")).strip()
     if not script:
         script = Path("scripts/sample_emergency_fund.txt").read_text(encoding="utf-8").strip()
@@ -67,9 +69,9 @@ def main() -> None:
                     storyboard = build_local_storyboard(script, creator_take=creator_take, sources=sources)
                     (out / "script.json").write_text(storyboard.model_dump_json(indent=2), encoding="utf-8")
                 else:
-                    default_stage_runner("script", job, {})
+                    default_stage_runner("script", job, settings)
             else:
-                default_stage_runner(stage, job, {})
+                default_stage_runner(stage, job, settings)
             durations[stage] = round(time.monotonic() - stage_start, 2)
             print(f"Finished {stage}: {durations[stage]} seconds", flush=True)
             if stage == "script" and plan_only:

@@ -583,6 +583,7 @@
       <input type="text" id="channelName" placeholder="@FinReelTelugu" />
       <label for="disclaimerText" style="margin-top:12px;">Watermark Disclaimer Text (All Frames)</label>
       <input type="text" id="disclaimerText" placeholder="Educational only, not investment advice" />
+      <div id="localSettings">
       <label style="margin-top:12px;display:flex;align-items:center;gap:8px;cursor:pointer;">
         <input type="checkbox" id="allowAiImages" style="width:auto;" />
         <span>Allow AI-Generated Story Illustrations (Gemini, off by default)</span>
@@ -597,6 +598,7 @@
       <div style="display:flex;align-items:center;gap:10px;">
         <img id="defaultPhotoPreview" style="width:48px;height:48px;border-radius:50%;object-fit:cover;display:none;border:2px solid var(--accent);" alt="Default portrait" />
         <input type="file" id="defaultPhotoInput" accept="image/*" onchange="uploadDefaultPhoto(this.files[0])" />
+      </div>
       </div>
       <div style="margin-top:16px;">
         <button type="button" class="btn-primary" onclick="saveSettings()">Save Settings</button>
@@ -784,7 +786,8 @@ async function loadBackgroundGallery() {
   const data = await res.json();
   const strip = document.getElementById('bgThumbStrip');
   const bgs = data.backgrounds || [];
-  strip.innerHTML = bgs.map(b => `<img src="${escapeHtml(b.url)}" data-name="${escapeHtml(b.name)}" title="${escapeHtml(b.name)}" style="width:100%;height:48px;object-fit:cover;border-radius:7px;border:2px solid var(--border);cursor:pointer;" onclick="selectBg('${escapeHtml(b.name)}')" />`).join('');
+  strip.innerHTML = bgs.map(b => `<img src="${escapeHtml(b.url)}" data-name="${escapeHtml(b.name)}" title="${escapeHtml(b.name)}" style="width:100%;height:48px;object-fit:cover;border-radius:7px;border:2px solid var(--border);cursor:pointer;" />`).join('');
+  strip.querySelectorAll('img').forEach(img => img.addEventListener('click', () => selectBg(img.dataset.name)));
 }
 
 async function loadMusicLibrary() {
@@ -1104,7 +1107,7 @@ function renderInspector() {
       if (!imgs.length && b.sceneMode === 'photo') imgs.push('bg_photo.jpg');
       const tStart = (b.startFrame / 30).toFixed(1);
       const tEnd = (b.endFrame / 30).toFixed(1);
-      const sfxId = b.sfx || 'whoosh';
+      const sfxId = ['whoosh', 'swipe', 'pop', 'riser', 'tick', 'sting'].includes(b.sfx) ? b.sfx : 'whoosh';
       return `
         <div class="beat-card ${idx === activeBeatIdx ? 'active' : ''}" onclick="seekToBeat(${idx})">
           <div class="beat-head">
@@ -1112,7 +1115,7 @@ function renderInspector() {
             <span class="muted">${tStart}s – ${tEnd}s • ${escapeHtml(b.component)}</span>
           </div>
           ${d.detail ? `<div style="font-size:12px;line-height:1.4;">${escapeHtml(d.detail)}</div>` : ''}
-          ${imgs.length ? `<div class="thumb-strip">${imgs.map((src, sIdx) => `<img src="/api/jobs/${selectedJobId}/assets/${encodeURIComponent(src)}?v=${Date.now()}" loading="lazy" alt="Scene media" onclick="event.stopPropagation(); openLightbox(${idx}, ${sIdx}, '${escapeHtml(src)}', '${escapeHtml(d.imageQuery || b.header || '')}')" />`).join('')}</div>` : ''}
+          ${imgs.length ? `<div class="thumb-strip">${imgs.map((src, sIdx) => `<img src="/api/jobs/${selectedJobId}/assets/${encodeURIComponent(src)}?v=${Date.now()}" loading="lazy" alt="Scene media" data-beat="${idx}" data-slot="${sIdx}" data-source="${escapeHtml(src)}" data-query="${escapeHtml(d.imageQuery || b.header || '')}" onclick="event.stopPropagation(); openLightboxFromElement(this)" />`).join('')}</div>` : ''}
           <div ${cloudMode ? 'hidden' : ''} style="${cloudMode ? 'display:none;' : 'display:flex;'}gap:6px;margin-top:8px;align-items:center;" onclick="event.stopPropagation()">
             <select onchange="updateBeatFx(${idx}, 'sticker', this.value)" style="flex:1;background:var(--panel-2);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:4px 6px;font-size:11px;">
               <option value="" ${!b.sticker ? 'selected' : ''}>Sticker: None</option>
@@ -1234,6 +1237,9 @@ function openLightbox(beatIdx, slot, src, defaultQuery) {
   document.getElementById('lightboxModal').classList.add('open');
   if (defaultQuery) searchSwap();
 }
+function openLightboxFromElement(img) {
+  openLightbox(Number(img.dataset.beat), Number(img.dataset.slot), img.dataset.source, img.dataset.query);
+}
 function closeLightbox() { document.getElementById('lightboxModal').classList.remove('open'); }
 
 async function searchSwap() {
@@ -1245,7 +1251,8 @@ async function searchSwap() {
   const data = await res.json();
   const items = data.results || [];
   if (!items.length) { grid.innerHTML = '<div class="muted" style="grid-column:1/-1;">No photos found. Try another keyword.</div>'; return; }
-  grid.innerHTML = items.map(it => `<img src="${escapeHtml(it.thumbnail)}" title="${escapeHtml(it.title)} (${escapeHtml(it.license)})" onclick="applySwap('${escapeHtml(it.url)}')" />`).join('');
+  grid.innerHTML = items.map(it => `<img src="${escapeHtml(it.thumbnail)}" title="${escapeHtml(it.title)} (${escapeHtml(it.license)})" data-url="${escapeHtml(it.url)}" />`).join('');
+  grid.querySelectorAll('img').forEach(img => img.addEventListener('click', () => applySwap(img.dataset.url)));
 }
 
 async function applySwap(url) {
@@ -1346,7 +1353,7 @@ async function uploadDefaultPhoto(file) {
 function openSettings() { document.getElementById('settingsModal').classList.add('open'); }
 function closeSettings() { document.getElementById('settingsModal').classList.remove('open'); }
 async function saveSettings() {
-  await fetch('/api/settings', {
+  const response = await fetch('/api/settings', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({
@@ -1354,10 +1361,11 @@ async function saveSettings() {
       music_dir: document.getElementById('musicDir').value,
       channel_name: document.getElementById('channelName').value,
       disclaimer_text: document.getElementById('disclaimerText').value,
-      allow_ai_images: document.getElementById('allowAiImages').checked ? 'true' : 'false',
-      gemini_api_key: document.getElementById('geminiKey').value
+      allow_ai_images: !cloudMode && document.getElementById('allowAiImages').checked ? 'true' : 'false',
+      gemini_api_key: cloudMode ? '' : document.getElementById('geminiKey').value
     })
   });
+  if (!response.ok) { const data = await response.json(); return toast(data.detail || 'Could not save settings.', true); }
   document.getElementById('geminiKey').value = '';
   closeSettings();
   toast('Settings saved.');
@@ -1384,8 +1392,7 @@ async function initializeStudio() {
     document.getElementById('idea').placeholder = cloudScripting ? 'Enter a finance topic or paste a complete narration.' : 'Paste a complete English narration of at least 40 words.';
     document.querySelector('#visualStyle option[value="classic"]').disabled = true;
     document.getElementById('cloudMusicControls').hidden = true;
-    document.getElementById('settingsBtn').disabled = true;
-    document.getElementById('settingsBtn').title = 'Settings are not yet available in cloud mode.';
+    document.getElementById('localSettings').hidden = true;
     document.getElementById('cleanupBtn').disabled = true;
     document.getElementById('cleanupBtn').title = 'Use each completed job’s Delete button in cloud mode.';
   }

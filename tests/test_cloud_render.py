@@ -77,6 +77,7 @@ def test_private_render_loads_and_stores_only_through_database(tmp_path, monkeyp
         def __init__(self, dsn): pass
         def get_job(self, job_id):
             return {"idea": private_text, "plan_only": 0, "voice_speed": 1.0, "creator_take": "private take", "sources": "private source"}
+        def get_settings(self): return {"channel_name": "@TestChannel"}
         def restore_files(self, job_id, directory, names):
             (directory / "cloud-request.json").write_text(json.dumps({"request_id": "req_123"}), encoding="utf-8")
         def store_files(self, job_id, directory, names):
@@ -84,6 +85,7 @@ def test_private_render_loads_and_stores_only_through_database(tmp_path, monkeyp
                 if (directory / name).is_file(): self.saved[name] = (directory / name).read_bytes()
     monkeypatch.setattr(postgres_db, "PostgresJobDatabase", FakeDB)
     def fake_stage(stage, job, settings):
+        assert settings["channel_name"] == "@TestChannel"
         if stage == "render": (Path(job["job_dir"]) / "video.mp4").write_bytes(b"video")
     monkeypatch.setattr(cloud_render, "default_stage_runner", fake_stage)
     cloud_render.main()

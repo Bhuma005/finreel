@@ -733,7 +733,13 @@ def create_app(
 
     @app.post("/api/settings")
     def update_settings(payload: SettingsUpdate) -> dict[str, str]:
-        require_local_backend()
+        if backend == "github":
+            if payload.gemini_api_key.strip() or str(payload.allow_ai_images).lower() in ("true", "1", "yes"):
+                raise HTTPException(status_code=400, detail="Cloud provider keys must be configured as GitHub Actions secrets; AI images are unavailable.")
+            return db.update_settings({
+                "channel_name": payload.channel_name.strip() or "@FinReelTelugu",
+                "disclaimer_text": payload.disclaimer_text.strip() or "Educational only, not investment advice",
+            })
         for field_name, dir_val in (("voice_ref_dir", payload.voice_ref_dir), ("music_dir", payload.music_dir)):
             clean_dir = dir_val.strip()
             if not clean_dir or ".." in Path(clean_dir).parts:
